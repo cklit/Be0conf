@@ -64,11 +64,29 @@ script that ships with the download (Windows 10 or 11).
    - If Windows says *"Windows protected your PC"*, click **More info → Run anyway**.
    - A window shows the result and should end with `Found N device(s)` and `Done!`.
      Press any key to close it.
-3. **Load the extension** — same as macOS step 2 above. In Edge, use
-   `edge://extensions` and turn on **Developer mode** in the left sidebar.
+3. **Load the extension into Vivaldi**
+   1. Type `vivaldi://extensions` in the address bar and press Enter.
+   2. Turn on **Developer mode** (switch in the top-right corner).
+   3. Click **Load unpacked**.
+   4. Select the `extension` folder inside the unzipped folder, then click **Select Folder**.
+   5. The card "Zero-conf HTTP browser" appears. Its ID should be
+      `nkneakelhbclnhofolmpciandgmadeki`.
 
-Not yet tested on a real Windows PC — if the installer window shows an error,
-please send a screenshot of it.
+   In Chrome it's the same at `chrome://extensions`. In Edge, use
+   `edge://extensions` and turn on **Developer mode** in the left sidebar.
+4. **Use it**
+   1. The extension's button appears in Vivaldi's toolbar. If you can't see it,
+      right-click the toolbar, choose **Customize toolbar**, and drag it in.
+   2. Click it. After about 3 seconds the list of devices appears.
+
+### Troubleshooting (Windows)
+
+| Message / symptom | Fix |
+|---|---|
+| "Specified native messaging host not found" | Step 2 wasn't run, or the folder was moved. Double-click `install.cmd` again, then restart the browser. |
+| "Access to the specified native messaging host is forbidden" | The extension ID differs from the one above. Make sure you loaded the `extension` folder itself. |
+| Empty list | Make sure the network is set to **Private** (Settings → Network & internet → your connection), and that a third-party firewall isn't blocking PowerShell. |
+| Check the helper on its own | Double-click `install.cmd` again: it runs a test search and shows the result. |
 
 To remove: double-click **`uninstall.cmd`**, then remove the extension in the browser.
 
