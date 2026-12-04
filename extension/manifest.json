@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Zero-conf HTTP browser",
+  "version": "1.0.0",
+  "description": "Lists devices advertising _http._tcp via Bonjour/mDNS on the local network.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtUoNvneS5OKMqPjKUizXs9nDYM3yt0f9lpyyBhi1k3Ug7vOIEggk24H0QuBAzdxcrPUzNpxG2Vu+KGM45V/hM8cQ0ItsT+l4KdNYNaAKrkQEE8oAh5UkE8MbX9IR1G1htqlFIxSrJfF5V3lmtA4QLl4jME0QzyHBg2Z4C9iyEAfehZsU+rIb+UAWfiwVEdzwfiPd/YRdcZMRoxgImPS0JEuTe1PawTQ6yqXU3cLud53YZ5uttqdZ5b4/ifundsp66mPEmtjAejIzBZgJ0N61QjndPy/ePGokr7BQCxZS/fnAn0OchZwALPFV+DOnIsQJLtghz6snsbC5q4rMCDhWjQIDAQAB",
+  "permissions": ["nativeMessaging", "storage"],
+  "action": { "default_popup": "popup.html", "default_title": "Local HTTP devices" }
+}
