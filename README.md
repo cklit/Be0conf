@@ -4,9 +4,10 @@ A toolbar popup that lists every device on the local network that advertises a
 web interface via Bonjour/mDNS (`_http._tcp`), and opens it on click.
 
 Browser extensions can't send mDNS multicast themselves, so a small native
-messaging host (`host/zeroconf_host.py`) does the browsing and returns JSON to
-the extension. On macOS it uses the built-in `dns-sd` tool; on Windows it uses
-the `zeroconf` Python package, which the Windows installer sets up.
+messaging host does the browsing and returns JSON to
+the extension. On macOS it uses the built-in `dns-sd` tool
+(`host/zeroconf_host.py`); on Windows, Windows' own device discovery
+(`host/zeroconf_host.ps1`). Neither needs anything extra installed.
 
 ## Install (macOS)
 
@@ -54,44 +55,22 @@ After editing the extension's files, click the ↻ (reload) icon on its card in 
 
 ## Install (Windows)
 
-Not yet tested on a real Windows PC — please report what happens.
+Nothing to install beyond the extension itself: the helper uses Windows' own
+device discovery (Windows 10 or 11).
 
-### 1. Install Python (once)
+1. **Download** — on GitHub click **Code → Download ZIP**. Unzip it somewhere it
+   can stay (e.g. `Documents`); moving it later means running the installer again.
+2. **Install** — open the unzipped folder and double-click **`install.cmd`**.
+   - If Windows says *"Windows protected your PC"*, click **More info → Run anyway**.
+   - A window shows the result and should end with `Found N device(s)` and `Done!`.
+     Press any key to close it.
+3. **Load the extension** — same as macOS step 2 above. In Edge, use
+   `edge://extensions` and turn on **Developer mode** in the left sidebar.
 
-If you don't have Python 3, install it from <https://www.python.org/downloads/>.
-In the installer, tick **Add python.exe to PATH**.
+Not yet tested on a real Windows PC — if the installer window shows an error,
+please send a screenshot of it.
 
-### 2. Get the project
-
-On GitHub, click **Code → Download ZIP** and unzip it somewhere it can stay
-(e.g. `Documents`), since moving it later breaks the registration. Or `git clone` it.
-
-### 3. Register the helper (once)
-
-1. Open the project folder in File Explorer.
-2. Click the address bar, type `powershell`, and press Enter. A PowerShell
-   window opens in that folder.
-3. Paste this and press Enter:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
-4. It sets up Python's `zeroconf` package in `host\.venv`, registers the helper
-   for Vivaldi, Chrome and Edge, and runs a test search.
-5. If **Windows Firewall** asks about Python, tick **Private networks** and click
-   **Allow**. If the test then found 0 devices, run the command again.
-
-You should end with `Found N device(s).`
-
-### 4. Load the extension
-
-Same as macOS step 2 above. In Edge, use `edge://extensions` and turn on
-**Allow extensions from other stores** if asked.
-
-### Uninstall (Windows)
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
-```
+To remove: double-click **`uninstall.cmd`**, then remove the extension in the browser.
 
 ## Usage
 
@@ -113,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
   pointing at an internet host. It can't stop a LAN device from pretending to
   be another LAN device.
 
-- Moving this folder breaks the host path; re-run `install.sh` / `install.ps1`.
+- Moving this folder breaks the host path; re-run `install.sh` / `install.cmd`.
 - Test the host without the browser: `./host/zeroconf_host.py --test`
   (Windows: `host\zeroconf_host.bat --test`).
-- Force a discovery backend with `ZEROCONF_BACKEND=dns-sd` or `=zeroconf`.
+- macOS: force a discovery backend with `ZEROCONF_BACKEND=dns-sd` or `=zeroconf`.

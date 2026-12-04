@@ -166,7 +166,7 @@ function browse() {
   chrome.runtime.sendNativeMessage(HOST, { cmd: "browse", type: "_http._tcp", seconds: 3 }, resp => {
     setLoading(false);
     if (chrome.runtime.lastError) {
-      setStatus(`Helper not reachable — run ${IS_MAC ? "install.sh" : "install.ps1"}`, true);
+      setStatus(`Helper not reachable — run ${IS_MAC ? "install.sh" : "install.cmd"}`, true);
       emptyEl.hidden = services.length > 0;
       emptyEl.textContent = chrome.runtime.lastError.message;
       return;

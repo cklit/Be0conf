@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """Native messaging host: browses mDNS/DNS-SD for _http._tcp services.
 
-Discovery uses macOS's built-in dns-sd tool, and the cross-platform `zeroconf`
-package elsewhere (Windows) or when dns-sd is missing.
+Used on macOS (Windows uses zeroconf_host.ps1 instead). Discovery uses macOS's
+built-in dns-sd tool, or the cross-platform `zeroconf` package when dns-sd is
+missing (e.g. Linux).
 Set ZEROCONF_BACKEND=dns-sd or =zeroconf to force one.
 
 Protocol (Chrome native messaging): each message is a 4-byte native-endian
