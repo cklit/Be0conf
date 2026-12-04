@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 """Native messaging host: browses mDNS/DNS-SD for _http._tcp services.
 
+Discovery uses macOS's built-in dns-sd tool, and the cross-platform `zeroconf`
+package elsewhere (Windows) or when dns-sd is missing.
+Set ZEROCONF_BACKEND=dns-sd or =zeroconf to force one.
+
 Protocol (Chrome native messaging): each message is a 4-byte native-endian
 length followed by UTF-8 JSON, on stdin/stdout.
 
@@ -9,7 +13,9 @@ Response: {"ok": true, "services": [{name, host, port, ip, path, txt}, ...]}
 """
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -17,7 +23,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
-DNS_SD = "/usr/bin/dns-sd"
+DNS_SD = shutil.which("dns-sd") or ("/usr/bin/dns-sd" if os.path.exists("/usr/bin/dns-sd") else None)
 
 
 def unescape(s):
@@ -36,6 +42,20 @@ def split_name(full, svc_type):
 
 
 def browse(svc_type, seconds):
+    default = "dns-sd" if DNS_SD and sys.platform != "win32" else "zeroconf"
+    backend = os.environ.get("ZEROCONF_BACKEND") or default
+    raw = browse_dns_sd(svc_type, seconds) if backend == "dns-sd" else browse_zeroconf(svc_type, seconds)
+
+    for s in raw:
+        path = s["txt"].get("path", "/") or "/"
+        s["path"] = path if path.startswith("/") else "/" + path
+    resolve_ips([s for s in raw if not s.get("ip")])
+    result = [s for s in raw if is_safe(s)]
+    result.sort(key=lambda s: s["name"].lower())
+    return result
+
+
+def browse_dns_sd(svc_type, seconds):
     proc = subprocess.Popen([DNS_SD, "-Z", svc_type, "local."],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     time.sleep(seconds)
@@ -65,14 +85,53 @@ def browse(svc_type, seconds):
                 k, _, v = item.partition("=")
                 svc["txt"][k] = v
 
-    result = [s for s in services.values() if "host" in s]
-    for s in result:
-        path = s["txt"].get("path", "/") or "/"
-        s["path"] = path if path.startswith("/") else "/" + path
-    resolve_ips(result)
-    result = [s for s in result if is_safe(s)]
-    result.sort(key=lambda s: s["name"].lower())
-    return result
+    return [s for s in services.values() if "host" in s]
+
+
+def browse_zeroconf(svc_type, seconds):
+    try:
+        from zeroconf import IPVersion, ServiceBrowser, ServiceListener, Zeroconf
+    except ImportError:
+        raise RuntimeError("No mDNS backend: install Bonjour, or run the installer "
+                           "to set up the 'zeroconf' Python package")
+
+    full_type = svc_type + ".local."
+    names = set()
+
+    class Listener(ServiceListener):
+        def add_service(self, zc, type_, name):
+            names.add(name)
+
+        def update_service(self, zc, type_, name):
+            names.add(name)
+
+        def remove_service(self, zc, type_, name):
+            pass
+
+    zc = Zeroconf(ip_version=IPVersion.V4Only)
+    try:
+        ServiceBrowser(zc, full_type, Listener())
+        time.sleep(seconds)
+
+        def info_for(name):
+            info = zc.get_service_info(full_type, name, timeout=2000)
+            if not info or not info.server:
+                return None
+            txt = {}
+            for k, v in (info.properties or {}).items():
+                k = k.decode("utf-8", "replace") if isinstance(k, bytes) else str(k)
+                v = v.decode("utf-8", "replace") if isinstance(v, bytes) else ("" if v is None else str(v))
+                if k:
+                    txt[k] = v
+            addrs = info.parsed_addresses(IPVersion.V4Only)
+            label = name[: -len("." + full_type)] if name.endswith("." + full_type) else name
+            return {"name": label, "host": info.server.rstrip("."), "port": info.port,
+                    "ip": addrs[0] if addrs else None, "txt": txt}
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            return [r for r in pool.map(info_for, sorted(names)) if r]
+    finally:
+        zc.close()
 
 
 LOCAL_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.local", re.IGNORECASE)
@@ -125,6 +184,10 @@ def send_message(obj):
 
 
 def main():
+    if sys.platform == "win32":  # keep the length-prefixed protocol byte-exact
+        import msvcrt
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
     while True:
         msg = read_message()
         if msg is None:
@@ -144,6 +207,7 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--test":
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles
         print(json.dumps(browse("_http._tcp", 3), indent=2, ensure_ascii=False))
     else:
         main()

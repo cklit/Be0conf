@@ -129,6 +129,8 @@ li:hover .actions, li:focus-within .actions, .actions:has(.done) { opacity: 1; p
 }
 .copy-btn:hover { color: var(--text); border-color: var(--muted); }
 .copy-btn.done { color: #1fa971; border-color: #1fa971; }
+.phc-btn { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.phc-btn:hover { color: #fff; background: var(--accent); border-color: var(--accent); }
 
 .empty { padding: 28px 20px 32px; text-align: center; color: var(--muted); }
 

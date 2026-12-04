@@ -37,6 +37,20 @@ function initialFor(name) {
   return m ? m[0].toUpperCase() : "?";
 }
 
+// Bang & Olufsen serial number (8 digits), or null for other devices.
+// Sources: the jid TXT record ("type.item.SERIAL@products.bang-olufsen.com")
+// or the hostname, which B&O devices end with "-SERIAL.local".
+function boSerial(s) {
+  const jid = (s.txt || {}).jid || "";
+  const m = jid.match(/^\d+\.\d+\.(\d{8})@products\.bang-olufsen\.com$/i)
+         || s.host.match(/^(?:beo|blc)[a-z0-9-]*-(\d{8})\.local$/i);
+  return m ? m[1] : null;
+}
+
+const IS_MAC = /Mac/i.test(navigator.platform);
+
+const PHC_URL = "https://phc.bang-olufsen.com/product/";
+
 function el(tag, className, text) {
   const e = document.createElement(tag);
   if (className) e.className = className;
@@ -86,7 +100,7 @@ function render() {
   const q = filterEl.value.trim().toLowerCase();
   const valid = services.filter(s => urlFor(s));
   const shown = valid.filter(s =>
-    !q || [s.name, s.host, s.ip].some(v => v && v.toLowerCase().includes(q)));
+    !q || [s.name, s.host, s.ip, boSerial(s)].some(v => v && v.toLowerCase().includes(q)));
 
   listEl.replaceChildren(...shown.map(s => {
     const li = document.createElement("li");
@@ -121,6 +135,17 @@ function render() {
     };
     if (s.ip) actions.append(copyBtn("IP", s.ip, "ip"));
     actions.append(copyBtn("Host", s.host, "host"));
+    const serial = boSerial(s);
+    if (serial) {
+      const phc = el("button", "copy-btn phc-btn", "PHC");
+      phc.title = `Open serial ${serial} in PHC (${IS_MAC ? "⌘" : "Ctrl+"}click: background tab)`;
+      phc.setAttribute("aria-label", `Open ${serial} in PHC`);
+      phc.tabIndex = -1;
+      phc.addEventListener("click", e =>
+        chrome.tabs.create({ url: PHC_URL + serial, active: !(e.metaKey || e.ctrlKey) }));
+      actions.append(phc);
+      a.dataset.serial = serial;
+    }
     a.dataset.ip = s.ip || "";
     a.dataset.host = s.host;
     li.append(a, actions);
@@ -141,7 +166,7 @@ function browse() {
   chrome.runtime.sendNativeMessage(HOST, { cmd: "browse", type: "_http._tcp", seconds: 3 }, resp => {
     setLoading(false);
     if (chrome.runtime.lastError) {
-      setStatus("Helper not reachable — run install.sh", true);
+      setStatus(`Helper not reachable — run ${IS_MAC ? "install.sh" : "install.ps1"}`, true);
       emptyEl.hidden = services.length > 0;
       emptyEl.textContent = chrome.runtime.lastError.message;
       return;
