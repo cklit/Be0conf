@@ -27,7 +27,7 @@ Expected output: `Installed for Vivaldi` (plus `Installed for Google/Chrome` if 
 
 ### 2. Load the extension into Vivaldi
 
-1. Type `vivaldi://extensions` in the address bar and press Enter.
+1. Type `vivaldi://extensions` (or `edge://extensions` or `chrome://extensions`) in the address bar and press Enter.
 2. Turn on **Developer mode** (switch in the top-right corner).
 3. Click **Load unpacked**.
 4. Select the `extension` folder inside `zero-conf for Vivaldi`, then click **Select**.
