@@ -2,7 +2,7 @@
 # nothing downloaded). Run it by double-clicking install.cmd / uninstall.cmd.
 #
 # Writes the host manifest and registers it for Vivaldi, Chrome and Edge. The
-# host itself (host\zeroconf_host.ps1) uses Windows' built-in device discovery.
+# host itself (host\zeroconf_host.ps1) sends the mDNS query itself (plain .NET, no extras).
 param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 

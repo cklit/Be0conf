@@ -6,8 +6,8 @@ web interface via Bonjour/mDNS (`_http._tcp`), and opens it on click.
 Browser extensions can't send mDNS multicast themselves, so a small native
 messaging host does the browsing and returns JSON to
 the extension. On macOS it uses the built-in `dns-sd` tool
-(`host/zeroconf_host.py`); on Windows, Windows' own device discovery
-(`host/zeroconf_host.ps1`). Neither needs anything extra installed.
+(`host/zeroconf_host.py`); on Windows, a built-in PowerShell script that
+sends the mDNS query itself (`host/zeroconf_host.ps1`). Neither needs anything extra installed.
 
 ## Install (macOS)
 
@@ -55,8 +55,8 @@ After editing the extension's files, click the ↻ (reload) icon on its card in 
 
 ## Install (Windows)
 
-Nothing to install beyond the extension itself: the helper uses Windows' own
-device discovery (Windows 10 or 11).
+Nothing to install beyond the extension itself: the helper is a PowerShell
+script that ships with the download (Windows 10 or 11).
 
 1. **Download** — on GitHub click **Code → Download ZIP**. Unzip it somewhere it
    can stay (e.g. `Documents`); moving it later means running the installer again.

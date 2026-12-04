@@ -1,5 +1,6 @@
-# Native messaging host for Windows: lists _http._tcp (DNS-SD/mDNS) services
-# using Windows' built-in device discovery. No Python or extra packages needed.
+# Native messaging host for Windows: lists _http._tcp (DNS-SD/mDNS) services.
+# Sends the mDNS query itself with plain .NET UDP sockets, so there is nothing
+# to install and no dependency on Windows' device discovery.
 # Requires Windows PowerShell 5.1 (powershell.exe), which ships with Windows 10/11.
 #
 # Protocol: 4-byte little-endian length + UTF-8 JSON on stdin/stdout.
@@ -13,63 +14,200 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # ---------------------------------------------------------------- discovery
+# mDNS "legacy unicast" (RFC 6762 section 6.7): a query sent to 224.0.0.251:5353
+# from an ordinary port is answered by unicast straight back to that port, with
+# the SRV/TXT/A records usually included. That way we never need port 5353,
+# which Windows' own mDNS service already holds.
+
+function Get-Key($labels) { (@($labels) -join '.').ToLowerInvariant() }
+
+function Read-U16([byte[]]$b, [int]$p) { (([int]$b[$p]) -shl 8) -bor [int]$b[$p + 1] }
+
+# Reads a (possibly compressed) DNS name. Returns @(labels, positionAfterName).
+function Read-Name([byte[]]$b, [int]$p) {
+  $labels = New-Object System.Collections.Generic.List[string]
+  $end = -1; $hops = 0
+  while ($true) {
+    if ($p -ge $b.Length) { throw 'truncated name' }
+    $len = [int]$b[$p]
+    if ($len -eq 0) { if ($end -lt 0) { $end = $p + 1 }; break }
+    if (($len -band 0xC0) -eq 0xC0) {
+      $hops++
+      if ($p + 1 -ge $b.Length -or $hops -gt 32) { throw 'bad name pointer' }
+      if ($end -lt 0) { $end = $p + 2 }
+      $p = (($len -band 0x3F) -shl 8) -bor [int]$b[$p + 1]
+      continue
+    }
+    if ($p + 1 + $len -gt $b.Length) { throw 'truncated label' }
+    $labels.Add([System.Text.Encoding]::UTF8.GetString($b, $p + 1, $len))
+    $p += 1 + $len
+  }
+  return , @($labels.ToArray(), $end)
+}
+
+# Questions: list of @(labels, qtype). Class IN.
+function New-Query($questions) {
+  $ms = New-Object System.IO.MemoryStream
+  $u16 = { param($v) $ms.WriteByte([byte](($v -shr 8) -band 0xFF)); $ms.WriteByte([byte]($v -band 0xFF)) }
+  & $u16 (Get-Random -Minimum 1 -Maximum 65535)   # id (echoed back in legacy unicast)
+  & $u16 0; & $u16 @($questions).Count; & $u16 0; & $u16 0; & $u16 0
+  foreach ($q in $questions) {
+    foreach ($label in $q[0]) {
+      $lb = [System.Text.Encoding]::UTF8.GetBytes($label)
+      $ms.WriteByte([byte]$lb.Length); $ms.Write($lb, 0, $lb.Length)
+    }
+    $ms.WriteByte(0); & $u16 $q[1]; & $u16 1
+  }
+  return , $ms.ToArray()
+}
+
+# Adds the PTR/SRV/TXT/A records of one response to $acc.
+function Read-Response([byte[]]$b, $acc) {
+  if ($b.Length -lt 12) { return }
+  if (-not ((Read-U16 $b 2) -band 0x8000)) { return }   # a query, not a response
+  $qd = Read-U16 $b 4
+  $rr = (Read-U16 $b 6) + (Read-U16 $b 8) + (Read-U16 $b 10)
+  $p = 12
+  for ($i = 0; $i -lt $qd; $i++) { $p = (Read-Name $b $p)[1] + 4 }
+  for ($i = 0; $i -lt $rr; $i++) {
+    $n = Read-Name $b $p; $owner = Get-Key $n[0]; $p = $n[1]
+    if ($p + 10 -gt $b.Length) { return }
+    $type = Read-U16 $b $p
+    $ttl = [BitConverter]::ToUInt32([byte[]]($b[($p + 7)..($p + 4)]), 0)
+    $rdlen = Read-U16 $b ($p + 8)
+    $rd = $p + 10; $p = $rd + $rdlen
+    if ($p -gt $b.Length) { return }
+    if ($ttl -eq 0) { continue }   # "goodbye": the service is going away
+    switch ($type) {
+      12 {  # PTR: service type -> instance
+        $t = (Read-Name $b $rd)[0]
+        if ($owner -eq $acc.type) { $acc.instances[(Get-Key $t)] = $t }
+      }
+      33 {  # SRV: instance -> host, port
+        $acc.srv[$owner] = @{ host = (Read-Name $b ($rd + 6))[0]; port = Read-U16 $b ($rd + 4) }
+      }
+      16 {  # TXT: instance -> "key=value" strings
+        $items = New-Object System.Collections.Generic.List[string]
+        $q = $rd
+        while ($q -lt $rd + $rdlen) {
+          $l = [int]$b[$q]
+          if ($l -gt 0 -and $q + 1 + $l -le $rd + $rdlen) { $items.Add([System.Text.Encoding]::UTF8.GetString($b, $q + 1, $l)) }
+          $q += 1 + $l
+        }
+        $acc.txt[$owner] = $items.ToArray()
+      }
+      1 {   # A: host -> IPv4
+        if ($rdlen -eq 4) {
+          if (-not $acc.a.ContainsKey($owner)) { $acc.a[$owner] = New-Object System.Collections.Generic.List[string] }
+          $ip = '{0}.{1}.{2}.{3}' -f $b[$rd], $b[$rd + 1], $b[$rd + 2], $b[$rd + 3]
+          if (-not $acc.a[$owner].Contains($ip)) { $acc.a[$owner].Add($ip) }
+        }
+      }
+    }
+  }
+}
+
+# One UDP socket per IPv4 interface, so the query goes out on every network.
+function Open-Sockets {
+  $group = [System.Net.IPAddress]::Parse('224.0.0.251')
+  $socks = New-Object System.Collections.Generic.List[object]
+  foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+    if ($nic.OperationalStatus -ne 'Up' -or $nic.NetworkInterfaceType -eq 'Loopback' -or -not $nic.SupportsMulticast) { continue }
+    foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {
+      if ($ua.Address.AddressFamily -ne 'InterNetwork') { continue }
+      try {
+        $s = New-Object System.Net.Sockets.Socket 'InterNetwork', 'Dgram', 'Udp'
+        $s.Bind((New-Object System.Net.IPEndPoint $ua.Address, 0))
+        $s.SetSocketOption('IP', 'MulticastInterface', $ua.Address.GetAddressBytes())
+        $s.SetSocketOption('IP', 'MulticastTimeToLive', 255)
+        $socks.Add($s)
+      } catch { if ($s) { $s.Close() } }   # e.g. an adapter that can't do multicast: skip it
+    }
+  }
+  if (-not $socks.Count) { throw 'no network connection found' }
+  return , $socks
+}
+
+function Send-Query($socks, [byte[]]$query) {
+  $dest = New-Object System.Net.IPEndPoint ([System.Net.IPAddress]::Parse('224.0.0.251')), 5353
+  foreach ($s in $socks) { try { $null = $s.SendTo($query, $dest) } catch { } }
+}
+
+# Reads whatever has arrived until $until (a DateTime), or until &$done is true.
+function Receive-Until($socks, $acc, [datetime]$until, [scriptblock]$done) {
+  $buf = New-Object byte[] 9000
+  while ([datetime]::UtcNow -lt $until) {
+    $got = $false
+    foreach ($s in $socks) {
+      while ($s.Available -gt 0) {
+        $got = $true
+        try {
+          $n = $s.Receive($buf)
+          $msg = New-Object byte[] $n
+          [Array]::Copy($buf, $msg, $n)
+          Read-Response $msg $acc
+        } catch { }   # malformed packet: ignore it
+      }
+    }
+    if ($done -and (& $done)) { return }
+    if (-not $got) { Start-Sleep -Milliseconds 25 }
+  }
+}
 
 # Returns raw services: @{ name; host; port; ips = string[]; txt = string[] }
 function Get-RawServices([string]$ServiceType, [double]$Seconds) {
-  if ($env:ZEROCONF_MOCK) {   # for testing off-Windows
+  if ($env:ZEROCONF_MOCK) {   # for testing without a network
     return @(Get-Content $env:ZEROCONF_MOCK -Raw | ConvertFrom-Json)
   }
 
-  Add-Type -AssemblyName System.Runtime.WindowsRuntime
-  $null = [Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType = WindowsRuntime]
-
-  $aqs = 'System.Devices.AepService.ProtocolId:="{4526e8c1-8aac-4153-9b16-55e86ada0e54}" AND ' +
-         'System.Devices.Dnssd.Domain:="local" AND ' +
-         "System.Devices.Dnssd.ServiceName:=`"$ServiceType`""
-  $props = [System.Collections.Generic.List[string]]@(
-    'System.Devices.Dnssd.InstanceName', 'System.Devices.Dnssd.HostName',
-    'System.Devices.Dnssd.PortNumber', 'System.Devices.Dnssd.TextAttributes',
-    'System.Devices.IpAddress')
-  $kind = [Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpointService
-
-  # Don't use FindAllAsync: it only returns once Windows considers the search
-  # "complete", which for mDNS can be never. Instead run a watcher for a fixed
-  # time and keep whatever answered.
-  $watcher = [Windows.Devices.Enumeration.DeviceInformation]::CreateWatcher($aqs, $props, $kind)
-  $src = 'zeroconf-' + [guid]::NewGuid().ToString('N')
-  $null = Register-ObjectEvent -InputObject $watcher -EventName Added   -SourceIdentifier "$src-added"
-  $null = Register-ObjectEvent -InputObject $watcher -EventName Updated -SourceIdentifier "$src-updated"
+  $typeLabels = @($ServiceType.Split('.')) + 'local'
+  $acc = @{ type = (Get-Key $typeLabels); instances = @{}; srv = @{}; txt = @{}; a = @{} }
+  $socks = Open-Sockets
   try {
-    $watcher.Start()
-    Start-Sleep -Milliseconds ([int]($Seconds * 1000))
-    $status = $watcher.Status
-    if ($status -ne [Windows.Devices.Enumeration.DeviceWatcherStatus]::Aborted) { $watcher.Stop() }
-
-    # Event args: SourceArgs = (watcher, DeviceInformation | DeviceInformationUpdate)
-    $devices = [ordered]@{}
-    foreach ($e in @(Get-Event -SourceIdentifier "$src-added" -ErrorAction SilentlyContinue)) {
-      $d = $e.SourceArgs[1]; $devices[$d.Id] = $d
+    # Browse: small Wi-Fi devices drop packets now and then, so ask several
+    # times during the window and keep everything that answers.
+    $start = [datetime]::UtcNow
+    $ptrQuery = New-Query @(, @($typeLabels, 12))
+    foreach ($f in 0, 0.15, 0.35, 0.6) {
+      Receive-Until $socks $acc $start.AddMilliseconds($f * $Seconds * 1000) $null
+      Send-Query $socks $ptrQuery
     }
-    foreach ($e in @(Get-Event -SourceIdentifier "$src-updated" -ErrorAction SilentlyContinue)) {
-      $u = $e.SourceArgs[1]; if ($devices.Contains($u.Id)) { $devices[$u.Id].Update($u) }
+    Receive-Until $socks $acc $start.AddMilliseconds($Seconds * 1000) $null
+
+    # Most devices include SRV/TXT/A with their answer; ask for anything missing.
+    $missing = {
+      foreach ($k in $acc.instances.Keys) {
+        if (-not $acc.srv.ContainsKey($k) -or -not $acc.txt.ContainsKey($k)) { return $true }
+        if (-not $acc.a.ContainsKey((Get-Key $acc.srv[$k].host))) { return $true }
+      }
+      return $false
+    }
+    if (& $missing) {
+      foreach ($k in @($acc.instances.Keys)) {
+        $qs = New-Object System.Collections.Generic.List[object]
+        if (-not $acc.srv.ContainsKey($k)) { $qs.Add(@($acc.instances[$k], 33)) }
+        if (-not $acc.txt.ContainsKey($k)) { $qs.Add(@($acc.instances[$k], 16)) }
+        if ($acc.srv.ContainsKey($k) -and -not $acc.a.ContainsKey((Get-Key $acc.srv[$k].host))) {
+          $qs.Add(@($acc.srv[$k].host, 1))
+        }
+        if ($qs.Count) { Send-Query $socks (New-Query $qs.ToArray()) }
+      }
+      Receive-Until $socks $acc ([datetime]::UtcNow.AddMilliseconds(1000)) $missing
     }
   } finally {
-    Unregister-Event -SourceIdentifier "$src-added"   -ErrorAction SilentlyContinue
-    Unregister-Event -SourceIdentifier "$src-updated" -ErrorAction SilentlyContinue
-    Get-Event | Where-Object { $_.SourceIdentifier -like "$src-*" } | Remove-Event
-  }
-  if ($status -eq [Windows.Devices.Enumeration.DeviceWatcherStatus]::Aborted -and -not $devices.Count) {
-    throw 'Windows device discovery failed (is network discovery turned off?)'
+    foreach ($s in $socks) { $s.Close() }
   }
 
-  foreach ($d in $devices.Values) {
-    $p = $d.Properties
+  foreach ($k in $acc.instances.Keys) {
+    if (-not $acc.srv.ContainsKey($k)) { continue }   # never told us host/port
+    $srv = $acc.srv[$k]
+    $hostKey = Get-Key $srv.host
     @{
-      name = if ($p['System.Devices.Dnssd.InstanceName']) { [string]$p['System.Devices.Dnssd.InstanceName'] } else { $d.Name }
-      host = [string]$p['System.Devices.Dnssd.HostName']
-      port = [int]$p['System.Devices.Dnssd.PortNumber']
-      ips  = @($p['System.Devices.IpAddress'])
-      txt  = @($p['System.Devices.Dnssd.TextAttributes'])
+      name = $acc.instances[$k][0]   # first label = the human-readable instance name
+      host = (@($srv.host) -join '.')
+      port = $srv.port
+      ips  = if ($acc.a.ContainsKey($hostKey)) { $acc.a[$hostKey].ToArray() } else { @() }
+      txt  = if ($acc.txt.ContainsKey($k)) { $acc.txt[$k] } else { @() }
     }
   }
 }
