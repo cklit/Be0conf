@@ -46,7 +46,11 @@ Write-Host "Registered the helper for Vivaldi, Chrome and Edge." -ForegroundColo
 # 3. Test search, exactly as the browser will run it.
 Write-Host ""
 Write-Host "Searching the network for devices (a few seconds) ..."
-$out = & (Join-Path $HostDir "zeroconf_host.bat") --test 2>&1
+# With "Stop", PowerShell 5.1 turns any stderr line from the helper into a
+# terminating error, so relax it for this call and keep errors as plain text.
+$ErrorActionPreference = "Continue"
+$out = & (Join-Path $HostDir "zeroconf_host.bat") --test 2>&1 | ForEach-Object { "$_" }
+$ErrorActionPreference = "Stop"
 try {
   $found = ConvertFrom-Json ($out | Out-String)   # don't pipe into @(): PS 5.1 would nest the array
   $count = if ($null -eq $found) { 0 } else { @($found).Count }

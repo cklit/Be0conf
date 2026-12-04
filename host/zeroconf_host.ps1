@@ -23,12 +23,6 @@ function Get-RawServices([string]$ServiceType, [double]$Seconds) {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $null = [Windows.Devices.Enumeration.DeviceInformation, Windows.Devices.Enumeration, ContentType = WindowsRuntime]
 
-  # PowerShell can't 'await' WinRT calls; convert to a .NET Task and wait on it.
-  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
-    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-  } | Select-Object -First 1
-
   $aqs = 'System.Devices.AepService.ProtocolId:="{4526e8c1-8aac-4153-9b16-55e86ada0e54}" AND ' +
          'System.Devices.Dnssd.Domain:="local" AND ' +
          "System.Devices.Dnssd.ServiceName:=`"$ServiceType`""
@@ -38,11 +32,37 @@ function Get-RawServices([string]$ServiceType, [double]$Seconds) {
     'System.Devices.IpAddress')
   $kind = [Windows.Devices.Enumeration.DeviceInformationKind]::AssociationEndpointService
 
-  $op = [Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($aqs, $props, $kind)
-  $task = $asTask.MakeGenericMethod([Windows.Devices.Enumeration.DeviceInformationCollection]).Invoke($null, @($op))
-  if (-not $task.Wait([int](($Seconds + 10) * 1000))) { throw 'Windows device discovery timed out' }
+  # Don't use FindAllAsync: it only returns once Windows considers the search
+  # "complete", which for mDNS can be never. Instead run a watcher for a fixed
+  # time and keep whatever answered.
+  $watcher = [Windows.Devices.Enumeration.DeviceInformation]::CreateWatcher($aqs, $props, $kind)
+  $src = 'zeroconf-' + [guid]::NewGuid().ToString('N')
+  $null = Register-ObjectEvent -InputObject $watcher -EventName Added   -SourceIdentifier "$src-added"
+  $null = Register-ObjectEvent -InputObject $watcher -EventName Updated -SourceIdentifier "$src-updated"
+  try {
+    $watcher.Start()
+    Start-Sleep -Milliseconds ([int]($Seconds * 1000))
+    $status = $watcher.Status
+    if ($status -ne [Windows.Devices.Enumeration.DeviceWatcherStatus]::Aborted) { $watcher.Stop() }
 
-  foreach ($d in $task.Result) {
+    # Event args: SourceArgs = (watcher, DeviceInformation | DeviceInformationUpdate)
+    $devices = [ordered]@{}
+    foreach ($e in @(Get-Event -SourceIdentifier "$src-added" -ErrorAction SilentlyContinue)) {
+      $d = $e.SourceArgs[1]; $devices[$d.Id] = $d
+    }
+    foreach ($e in @(Get-Event -SourceIdentifier "$src-updated" -ErrorAction SilentlyContinue)) {
+      $u = $e.SourceArgs[1]; if ($devices.Contains($u.Id)) { $devices[$u.Id].Update($u) }
+    }
+  } finally {
+    Unregister-Event -SourceIdentifier "$src-added"   -ErrorAction SilentlyContinue
+    Unregister-Event -SourceIdentifier "$src-updated" -ErrorAction SilentlyContinue
+    Get-Event | Where-Object { $_.SourceIdentifier -like "$src-*" } | Remove-Event
+  }
+  if ($status -eq [Windows.Devices.Enumeration.DeviceWatcherStatus]::Aborted -and -not $devices.Count) {
+    throw 'Windows device discovery failed (is network discovery turned off?)'
+  }
+
+  foreach ($d in $devices.Values) {
     $p = $d.Properties
     @{
       name = if ($p['System.Devices.Dnssd.InstanceName']) { [string]$p['System.Devices.Dnssd.InstanceName'] } else { $d.Name }
