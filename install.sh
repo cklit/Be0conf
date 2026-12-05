@@ -1,10 +1,9 @@
 #!/bin/zsh
-# Registers the native messaging host with Chromium-based browsers (Edge, Chrome, Vivaldi) and Firefox (macOS, per-user).
+# Registers the native messaging host with Chromium-based browsers (Edge, Chrome, Vivaldi) (macOS, per-user).
 set -e
 DIR="${0:A:h}"
 HOST_NAME="dk.cklit.zeroconf"
 EXT_ID="nkneakelhbclnhofolmpciandgmadeki"   # fixed by the "key" in extension/manifest.json
-FIREFOX_ID="zeroconf@cklit.dk"              # gecko.id set by firefox/build.sh
 HOST_PATH="$DIR/host/zeroconf_host.py"
 chmod +x "$HOST_PATH"
 
@@ -28,4 +27,3 @@ EOF
 write_manifest "Microsoft Edge" "Edge"    "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
 write_manifest "Vivaldi"        "Vivaldi" "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
 write_manifest "Google/Chrome"  "Chrome"  "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
-write_manifest "Mozilla"        "Firefox" "\"allowed_extensions\": [\"$FIREFOX_ID\"]"

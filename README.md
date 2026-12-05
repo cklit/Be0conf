@@ -1,6 +1,6 @@
 # Be0conf
 
-A browser extension for Chromium-based browsers like Edge, Chrome and Vivaldi, and for Firefox.
+A browser extension for Chromium-based browsers like Edge, Chrome and Vivaldi.
 
 A toolbar popup that lists every device on the local network that advertises a
 web interface via Bonjour/mDNS (`_http._tcp`), and opens it on click.
@@ -25,7 +25,7 @@ into the Terminal window, and press Enter. Then run:
 ./install.sh
 ```
 
-Expected output: one `Installed for …` line per browser found (Edge, Chrome, Vivaldi, Firefox).
+Expected output: one `Installed for …` line per browser found (Edge, Chrome, Vivaldi).
 
 ### 2. Load the extension into your browser
 
@@ -90,39 +90,6 @@ script that ships with the download (Windows 10 or 11).
 | Check the helper on its own | Double-click `install.cmd` again: it runs a test search and shows the result. |
 
 To remove: double-click **`uninstall.cmd`**, then remove the extension in the browser.
-
-## Install (Firefox)
-
-The helper is the same one as above, and both installers also register it for
-Firefox (Firefox 140 or newer).
-
-1. **Install the helper.** On macOS, start Firefox once first, then follow
-   *Install (macOS)* step 1. On Windows, follow *Install (Windows)* steps 1–2.
-   Already installed it before Firefox support was added? Just run the
-   installer again.
-2. **Install the add-on.** Download `be0conf-firefox.xpi` from this repo's
-   **Releases** page and drag it into a Firefox window, then click **Add**.
-3. **Use it.** The button appears in the toolbar (if not: click the puzzle-piece
-   button and pin it). On macOS, if asked whether Firefox may find devices on
-   your local network, click **Allow**.
-
-Firefox only keeps add-ons that Mozilla has signed. To try it without one, open
-`about:debugging` → **This Firefox** → **Load Temporary Add-on**, and pick
-`manifest.json` in `dist/firefox` (see below). It's removed when Firefox restarts.
-
-### Building and signing the Firefox add-on (maintainer)
-
-1. Run `./firefox/build.sh`. It copies `extension/` to `dist/firefox/` with a
-   Firefox manifest (add-on ID `zeroconf@cklit.dk`, which the installers allow)
-   and zips it to `dist/be0conf-firefox-<version>.zip`.
-2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/),
-   choose **Submit a New Add-on → On your own** (unlisted: it never appears in
-   the public store) and upload the zip. Signing is automatic and free.
-3. Download the signed `.xpi`, rename it `be0conf-firefox.xpi`, and attach it
-   to a GitHub release.
-
-For each new version, bump `"version"` in `extension/manifest.json` first:
-Mozilla won't sign the same version twice.
 
 ## Usage
 

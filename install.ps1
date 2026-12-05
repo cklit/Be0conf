@@ -1,18 +1,18 @@
 # Windows installer for the Be0conf native messaging host (per-user, no admin,
 # nothing downloaded). Run it by double-clicking install.cmd / uninstall.cmd.
 #
-# Writes the host manifests and registers them for Chromium-based browsers (Edge, Chrome, Vivaldi) and
-# Firefox. The
-# host itself (host\zeroconf_host.ps1) sends the mDNS query itself (plain .NET, no extras).
+# Writes the host manifest and registers it for Chromium-based browsers
+# (Edge, Chrome, Vivaldi). The host (host\zeroconf_host.ps1) sends the mDNS
+# query itself (plain .NET, no extras).
 param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 
 $HostName = "dk.cklit.zeroconf"
 $ExtId    = "nkneakelhbclnhofolmpciandgmadeki"   # fixed by the "key" in extension\manifest.json
-$FirefoxId = "zeroconf@cklit.dk"                 # gecko.id set by firefox/build.sh
 $HostDir  = Join-Path $PSScriptRoot "host"
 $Manifest = Join-Path $HostDir "$HostName.json"
-$FirefoxManifest = Join-Path $HostDir "$HostName.firefox.json"   # Firefox wants allowed_extensions
+# Left by older versions that also registered Firefox; removed on uninstall.
+$FirefoxManifest = Join-Path $HostDir "$HostName.firefox.json"
 $FirefoxRegKey = "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName"
 $RegKeys  = @(
   "HKCU:\Software\Vivaldi\NativeMessagingHosts\$HostName",
@@ -31,8 +31,7 @@ if ($Uninstall) {
 # Windows doesn't block the helper when the browser starts it.
 Get-ChildItem -Path $PSScriptRoot -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
 
-# 1. Host manifests (UTF-8 without BOM): one for Chromium browsers, one for
-#    Firefox, which names the allowed add-on differently.
+# 1. Host manifest (UTF-8 without BOM).
 function Write-HostManifest($Path, $AllowKey, $AllowValue) {
   $m = [ordered]@{
     name        = $HostName
@@ -45,14 +44,12 @@ function Write-HostManifest($Path, $AllowKey, $AllowValue) {
   [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding $false))
 }
 Write-HostManifest $Manifest "allowed_origins" "chrome-extension://$ExtId/"
-Write-HostManifest $FirefoxManifest "allowed_extensions" $FirefoxId
 
 # 2. Registry: each browser looks under its own key; writing all of them is harmless.
 foreach ($k in $RegKeys) {
   New-Item -Path $k -Value $Manifest -Force | Out-Null
 }
-New-Item -Path $FirefoxRegKey -Value $FirefoxManifest -Force | Out-Null
-Write-Host "Registered the helper for Edge, Chrome, Vivaldi and Firefox." -ForegroundColor Green
+Write-Host "Registered the helper for Edge, Chrome and Vivaldi." -ForegroundColor Green
 
 # 3. Test search, exactly as the browser will run it.
 Write-Host ""
