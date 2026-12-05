@@ -145,12 +145,18 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
 - Hover a row for buttons:
   - **IP** / **Host**: copy the IP address or `.local` hostname.
   - **PHC**: B&O devices only; opens the serial number in PHC.
-  - **⚙**: BeoVision Harmony / Eclipse only; opens the TV's settings page (`http://<ip>:8081/settings`).
-    Beosound Theatre gets one too (`http://<ip>/tvsettings`), but only with **Dev. mode** on,
-    because the Theatre only serves that page in developer mode. The Dev. mode switch is
-    hidden: scroll down past the last device to reveal it. Off by default; the setting is remembered.
-- **B&O only** (next to Dev. mode, same hidden footer): hides everything that isn't a
-  Bang & Olufsen product. The status line then says *(B&O only)*. Off by default; remembered.
+  - **⚙**: TV settings page.
+    - ASE products (`_beoremote._tcp`) with *BeoVision* in the name or hostname:
+      `http://<ip>:8081/settings`.
+    - Mozart products (`_bangolufsen._tcp`) with *BeoVision*, *Premiere* or *Theatre* in the
+      name or hostname: `http://<ip>/tvsettings`, only with **Dev. mode** on, because Mozart only
+      serves that page in developer mode. The Dev. mode switch is hidden: scroll down past the
+      last device to reveal it. Off by default; the setting is remembered.
+- **B&O only** (next to Dev. mode, same hidden footer): lists only native Bang & Olufsen
+  products, i.e. devices that also advertise `_bangolufsen._tcp` (Mozart) or `_beoremote._tcp`
+  (ASE). Third-party products with a Beo name (e.g. a Beogram) are hidden. A device seen as B&O
+  once is remembered, so a lost network reply can't hide it. The status line says *(B&O only)*.
+  Off by default; remembered.
 - Keyboard: ↓/↑ move through the list, ⌘C / Ctrl+C copies the IP,
   ⇧⌘C / Ctrl+Shift+C copies the hostname.
 - Hovering a device's name shows its advertised TXT record.
@@ -167,4 +173,3 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
 - Moving this folder breaks the host path (in every browser); re-run `install.sh` / `install.cmd`.
 - Test the host without the browser: `./host/zeroconf_host.py --test`
   (Windows: `host\zeroconf_host.bat --test`).
-- macOS: force a discovery backend with `ZEROCONF_BACKEND=dns-sd` or `=zeroconf`.

@@ -1,22 +1,21 @@
 #!/usr/bin/python3
 """Native messaging host: browses mDNS/DNS-SD for _http._tcp services.
 
-Used on macOS (Windows uses zeroconf_host.ps1 instead). Discovery uses macOS's
-built-in dns-sd tool, or the cross-platform `zeroconf` package when dns-sd is
-missing (e.g. Linux).
-Set ZEROCONF_BACKEND=dns-sd or =zeroconf to force one.
+macOS only (Windows uses zeroconf_host.ps1). Discovery uses macOS's built-in
+dns-sd tool, so nothing needs installing.
 
 Protocol (Chrome native messaging): each message is a 4-byte native-endian
 length followed by UTF-8 JSON, on stdin/stdout.
 
-Request:  {"cmd": "browse", "type": "_http._tcp", "seconds": 3}
-Response: {"ok": true, "services": [{name, host, port, ip, path, txt}, ...]}
+Request:  {"cmd": "browse", "type": "_http._tcp", "seconds": 3,
+           "alsoTypes": ["_bangolufsen._tcp", "_beoremote._tcp"]}   (optional)
+Response: {"ok": true, "alsoTypes": [...],
+           "services": [{name, host, port, ip, path, txt, also}, ...]}
+          where "also" lists the alsoTypes the service's host advertises too.
 """
 import ipaddress
 import json
-import os
 import re
-import shutil
 import socket
 import struct
 import subprocess
@@ -24,7 +23,8 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
-DNS_SD = shutil.which("dns-sd") or ("/usr/bin/dns-sd" if os.path.exists("/usr/bin/dns-sd") else None)
+DNS_SD = "/usr/bin/dns-sd"
+SERVICE_TYPE_RE = re.compile(r"_[A-Za-z0-9-]+\._(tcp|udp)")
 
 
 def unescape(s):
@@ -42,12 +42,15 @@ def split_name(full, svc_type):
     return unescape(full)
 
 
-def browse(svc_type, seconds):
-    default = "dns-sd" if DNS_SD and sys.platform != "win32" else "zeroconf"
-    backend = os.environ.get("ZEROCONF_BACKEND") or default
-    raw = browse_dns_sd(svc_type, seconds) if backend == "dns-sd" else browse_zeroconf(svc_type, seconds)
-
+def browse(svc_type, seconds, also_types=()):
+    """Browse svc_type; also browse also_types and tag each service with the
+    ones its host advertises (e.g. "_bangolufsen._tcp" marks a Mozart product)."""
+    types = [svc_type] + [t for t in also_types if t != svc_type]
+    found = browse_dns_sd(types, seconds)
+    raw = found.get(svc_type, [])
+    also_hosts = {t: {x["host"].lower() for x in found.get(t, [])} for t in also_types}
     for s in raw:
+        s["also"] = [t for t in also_types if s["host"].lower() in also_hosts[t]]
         path = s["txt"].get("path", "/") or "/"
         s["path"] = path if path.startswith("/") else "/" + path
     # Only plain .local names are ever resolved: those go over mDNS on the LAN.
@@ -59,13 +62,19 @@ def browse(svc_type, seconds):
     return result
 
 
-def browse_dns_sd(svc_type, seconds):
-    proc = subprocess.Popen([DNS_SD, "-Z", svc_type, "local."],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+def browse_dns_sd(types, seconds):
+    """Returns {type: [raw service, ...]}; all types are browsed in parallel."""
+    procs = {t: subprocess.Popen([DNS_SD, "-Z", t, "local."],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+             for t in types}
     time.sleep(seconds)
-    proc.terminate()
-    out = proc.communicate(timeout=2)[0]
+    for proc in procs.values():
+        proc.terminate()
+    return {t: parse_zone(proc.communicate(timeout=2)[0], t) for t, proc in procs.items()}
 
+
+def parse_zone(out, svc_type):
+    """Parses `dns-sd -Z` zone-file output into raw services."""
     services = {}
     for line in out.splitlines():
         parts = line.split(None, 2)
@@ -92,52 +101,6 @@ def browse_dns_sd(svc_type, seconds):
     return [s for s in services.values() if "host" in s]
 
 
-def browse_zeroconf(svc_type, seconds):
-    try:
-        from zeroconf import IPVersion, ServiceBrowser, ServiceListener, Zeroconf
-    except ImportError:
-        raise RuntimeError("No mDNS backend: install Bonjour, or run the installer "
-                           "to set up the 'zeroconf' Python package")
-
-    full_type = svc_type + ".local."
-    names = set()
-
-    class Listener(ServiceListener):
-        def add_service(self, zc, type_, name):
-            names.add(name)
-
-        def update_service(self, zc, type_, name):
-            names.add(name)
-
-        def remove_service(self, zc, type_, name):
-            pass
-
-    zc = Zeroconf(ip_version=IPVersion.V4Only)
-    try:
-        ServiceBrowser(zc, full_type, Listener())
-        time.sleep(seconds)
-
-        def info_for(name):
-            info = zc.get_service_info(full_type, name, timeout=2000)
-            if not info or not info.server:
-                return None
-            txt = {}
-            for k, v in (info.properties or {}).items():
-                k = k.decode("utf-8", "replace") if isinstance(k, bytes) else str(k)
-                v = v.decode("utf-8", "replace") if isinstance(v, bytes) else ("" if v is None else str(v))
-                if k:
-                    txt[k] = v
-            addrs = info.parsed_addresses(IPVersion.V4Only)
-            label = name[: -len("." + full_type)] if name.endswith("." + full_type) else name
-            return {"name": label, "host": info.server.rstrip("."), "port": info.port,
-                    "ip": addrs[0] if addrs else None, "txt": txt}
-
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            return [r for r in pool.map(info_for, sorted(names)) if r]
-    finally:
-        zc.close()
-
-
 LOCAL_HOST_RE = re.compile(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.local", re.IGNORECASE)
 
 
@@ -145,11 +108,10 @@ def is_safe(s):
     """Only keep services that point at the local network.
 
     mDNS is unauthenticated: any device can advertise a SRV target such as
-    'evil.com' or 'user@evil.com' under a friendly name. Require a plain
-    '.local' hostname, and if it resolved, a private/link-local address.
+    'evil.com' or 'user@evil.com' under a friendly name. browse() already
+    dropped everything but plain '.local' hostnames (before resolving them);
+    here the resolved address must also be private/link-local.
     """
-    if not LOCAL_HOST_RE.fullmatch(s["host"]):
-        return False
     if s.get("ip"):
         addr = ipaddress.ip_address(s["ip"])
         if not (addr.is_private or addr.is_link_local):
@@ -188,10 +150,6 @@ def send_message(obj):
 
 
 def main():
-    if sys.platform == "win32":  # keep the length-prefixed protocol byte-exact
-        import msvcrt
-        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
-        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
     while True:
         msg = read_message()
         if msg is None:
@@ -199,10 +157,14 @@ def main():
         try:
             if msg.get("cmd") == "browse":
                 svc_type = msg.get("type", "_http._tcp")
-                if not re.fullmatch(r"_[A-Za-z0-9-]+\._(tcp|udp)", svc_type):
-                    raise ValueError("bad service type: " + svc_type)
                 seconds = min(max(float(msg.get("seconds", 3)), 0.5), 15)
-                send_message({"ok": True, "services": browse(svc_type, seconds)})
+                also = [str(t) for t in (msg.get("alsoTypes") or [])][:4]
+                for t in [svc_type] + also:
+                    if not SERVICE_TYPE_RE.fullmatch(t):
+                        raise ValueError("bad service type: " + t)
+                # "alsoTypes" in the reply tells the extension the tags are supported
+                send_message({"ok": True, "services": browse(svc_type, seconds, also),
+                              "alsoTypes": also})
             else:
                 send_message({"ok": False, "error": "unknown cmd"})
         except Exception as e:  # report instead of dying silently
@@ -211,7 +173,7 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--test":
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles
-        print(json.dumps(browse("_http._tcp", 3), indent=2, ensure_ascii=False))
+        print(json.dumps(browse("_http._tcp", 3, ["_bangolufsen._tcp", "_beoremote._tcp"]),
+                         indent=2, ensure_ascii=False))
     else:
         main()

@@ -24,6 +24,8 @@
 }
 
 * { box-sizing: border-box; }
+/* `hidden` must win over display rules like .dev's flex (else the footer always shows) */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   width: 360px;

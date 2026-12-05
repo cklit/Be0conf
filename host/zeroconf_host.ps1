@@ -4,8 +4,11 @@
 # Requires Windows PowerShell 5.1 (powershell.exe), which ships with Windows 10/11.
 #
 # Protocol: 4-byte little-endian length + UTF-8 JSON on stdin/stdout.
-#   Request:  {"cmd": "browse", "type": "_http._tcp", "seconds": 3}
-#   Response: {"ok": true, "services": [{name, host, port, ip, path, txt}, ...]}
+#   Request:  {"cmd": "browse", "type": "_http._tcp", "seconds": 3,
+#              "alsoTypes": ["_bangolufsen._tcp", "_beoremote._tcp"]}   (optional)
+#   Response: {"ok": true, "alsoTypes": [...],
+#              "services": [{name, host, port, ip, path, txt, also}, ...]}
+#             where "also" lists the alsoTypes the service's host advertises too.
 #
 # Test from a console:  powershell -ExecutionPolicy Bypass -File zeroconf_host.ps1 --test
 param([Parameter(ValueFromRemainingArguments = $true)] $Rest)
@@ -82,6 +85,7 @@ function Read-Response([byte[]]$b, $acc) {
       12 {  # PTR: service type -> instance
         $t = (Read-Name $b $rd)[0]
         if ($owner -eq $acc.type) { $acc.instances[(Get-Key $t)] = $t }
+        elseif ($acc.also.ContainsKey($owner)) { $acc.also[$owner][(Get-Key $t)] = $t }
       }
       33 {  # SRV: instance -> host, port
         $acc.srv[$owner] = @{ host = (Read-Name $b ($rd + 6))[0]; port = Read-U16 $b ($rd + 4) }
@@ -154,23 +158,33 @@ function Receive-Until($socks, $acc, [datetime]$until, [scriptblock]$done) {
   }
 }
 
-# Returns raw services: @{ name; host; port; ips = string[]; txt = string[] }
-function Get-RawServices([string]$ServiceType, [double]$Seconds) {
+# Returns raw services: @{ name; host; port; ips = string[]; txt = string[]; also = string[] }
+# $AlsoTypes are browsed in the same window; "also" lists those whose instances
+# live on the same host (e.g. _bangolufsen._tcp marks a Mozart product).
+function Get-RawServices([string]$ServiceType, [double]$Seconds, [string[]]$AlsoTypes = @()) {
   if ($env:ZEROCONF_MOCK) {   # for testing without a network
     return @(Get-Content $env:ZEROCONF_MOCK -Raw | ConvertFrom-Json)
   }
 
   $typeLabels = @($ServiceType.Split('.')) + 'local'
-  $acc = @{ type = (Get-Key $typeLabels); instances = @{}; srv = @{}; txt = @{}; a = @{} }
+  $acc = @{ type = (Get-Key $typeLabels); instances = @{}; srv = @{}; txt = @{}; a = @{}; also = @{} }
+  $alsoKeys = @{}   # typeKey -> "_x._tcp" as requested
+  foreach ($t in $AlsoTypes) {
+    $k = Get-Key (@($t.Split('.')) + 'local')
+    $acc.also[$k] = @{}; $alsoKeys[$k] = $t
+  }
   $socks = Open-Sockets
   try {
     # Browse: small Wi-Fi devices drop packets now and then, so ask several
     # times during the window and keep everything that answers.
     $start = [datetime]::UtcNow
-    $ptrQuery = New-Query @(, @($typeLabels, 12))
-    foreach ($f in 0, 0.15, 0.35, 0.6) {
+    # One PTR query per type (separate packets: some small responders only
+    # answer the first question of a multi-question query).
+    $ptrQueries = @(, (New-Query @(, @($typeLabels, 12))))
+    foreach ($t in $AlsoTypes) { $ptrQueries += , (New-Query @(, @((@($t.Split('.')) + 'local'), 12))) }
+    foreach ($f in 0, 0.15, 0.35, 0.6, 0.8) {
       Receive-Until $socks $acc $start.AddMilliseconds($f * $Seconds * 1000) $null
-      Send-Query $socks $ptrQuery
+      foreach ($q in $ptrQueries) { Send-Query $socks $q }
     }
     Receive-Until $socks $acc $start.AddMilliseconds($Seconds * 1000) $null
 
@@ -179,6 +193,9 @@ function Get-RawServices([string]$ServiceType, [double]$Seconds) {
       foreach ($k in $acc.instances.Keys) {
         if (-not $acc.srv.ContainsKey($k) -or -not $acc.txt.ContainsKey($k)) { return $true }
         if (-not $acc.a.ContainsKey((Get-Key $acc.srv[$k].host))) { return $true }
+      }
+      foreach ($m in $acc.also.Values) {   # extra types only need SRV (the host)
+        foreach ($k in $m.Keys) { if (-not $acc.srv.ContainsKey($k)) { return $true } }
       }
       return $false
     }
@@ -192,10 +209,23 @@ function Get-RawServices([string]$ServiceType, [double]$Seconds) {
         }
         if ($qs.Count) { Send-Query $socks (New-Query $qs.ToArray()) }
       }
+      foreach ($m in $acc.also.Values) {
+        foreach ($k in @($m.Keys)) {
+          if (-not $acc.srv.ContainsKey($k)) { Send-Query $socks (New-Query @(, @($m[$k], 33))) }
+        }
+      }
       Receive-Until $socks $acc ([datetime]::UtcNow.AddMilliseconds(1000)) $missing
     }
   } finally {
     foreach ($s in $socks) { $s.Close() }
+  }
+
+  # Hosts behind each extra type
+  $alsoHosts = @{}
+  foreach ($tk in $acc.also.Keys) {
+    $set = @{}
+    foreach ($k in $acc.also[$tk].Keys) { if ($acc.srv.ContainsKey($k)) { $set[(Get-Key $acc.srv[$k].host)] = $true } }
+    $alsoHosts[$alsoKeys[$tk]] = $set
   }
 
   foreach ($k in $acc.instances.Keys) {
@@ -208,6 +238,7 @@ function Get-RawServices([string]$ServiceType, [double]$Seconds) {
       port = $srv.port
       ips  = if ($acc.a.ContainsKey($hostKey)) { $acc.a[$hostKey].ToArray() } else { @() }
       txt  = if ($acc.txt.ContainsKey($k)) { $acc.txt[$k] } else { @() }
+      also = [string[]]@($AlsoTypes | Where-Object { $alsoHosts[$_].ContainsKey($hostKey) })
     }
   }
 }
@@ -227,10 +258,10 @@ function Test-LocalIPv4([string]$ip) {
          ($b[0] -eq 169 -and $b[1] -eq 254)
 }
 
-function Get-Services([string]$ServiceType, [double]$Seconds) {
+function Get-Services([string]$ServiceType, [double]$Seconds, [string[]]$AlsoTypes = @()) {
   $seen = @{}
   $out = New-Object System.Collections.Generic.List[object]
-  foreach ($r in Get-RawServices $ServiceType $Seconds) {
+  foreach ($r in Get-RawServices $ServiceType $Seconds $AlsoTypes) {
     $hostName = ([string]$r.host).TrimEnd('.')
     if ($hostName -and $hostName -notmatch '\.') { $hostName += '.local' }   # bare name -> name.local
     if ($hostName -notmatch '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.local$') { continue }
@@ -258,7 +289,8 @@ function Get-Services([string]$ServiceType, [double]$Seconds) {
     if ($seen.ContainsKey($key)) { continue }   # one entry per network interface otherwise
     $seen[$key] = $true
 
-    $out.Add([ordered]@{ name = $name; host = $hostName; port = $port; ip = $ip; path = $path; txt = $txt })
+    $also = [string[]]@($r.also | Where-Object { $_ })
+    $out.Add([ordered]@{ name = $name; host = $hostName; port = $port; ip = $ip; path = $path; txt = $txt; also = $also })
   }
   return , @($out | Sort-Object { $_.name.ToLowerInvariant() })
 }
@@ -288,7 +320,7 @@ function Send-Message($obj) {
 }
 
 if ($Rest -contains '--test') {
-  $list = Get-Services '_http._tcp' 3
+  $list = Get-Services '_http._tcp' 3 @('_bangolufsen._tcp', '_beoremote._tcp')
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
   ConvertTo-Json -InputObject $list -Depth 6
   exit 0
@@ -305,7 +337,10 @@ while ($true) {
     $type = if ($msg.type) { [string]$msg.type } else { '_http._tcp' }
     if ($type -notmatch '^_[A-Za-z0-9-]+\._(tcp|udp)$') { throw "bad service type: $type" }
     $secs = if ($msg.seconds) { [Math]::Min([Math]::Max([double]$msg.seconds, 0.5), 15) } else { 3 }
-    Send-Message @{ ok = $true; services = (Get-Services $type $secs) }
+    $also = [string[]]@($msg.alsoTypes | Where-Object { $_ } | Select-Object -First 4)
+    foreach ($t in $also) { if ($t -notmatch '^_[A-Za-z0-9-]+\._(tcp|udp)$') { throw "bad service type: $t" } }
+    # "alsoTypes" in the reply tells the extension the tags are supported
+    Send-Message @{ ok = $true; services = (Get-Services $type $secs $also); alsoTypes = $also }
   } catch {
     Send-Message @{ ok = $false; error = $_.Exception.Message }
   }

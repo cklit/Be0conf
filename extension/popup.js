@@ -47,36 +47,45 @@ function boSerial(s) {
   return m ? m[1] : null;
 }
 
-// BeoVision Harmony / Eclipse TVs have a settings page on port 8081.
-// Match the hostname ("BeoVision-Eclipse-…") or, for TVs whose hostname is just
-// "Beovision-<serial>", the advertised name ("BV Eclipse MK2 G1").
-function tvSettingsUrl(s) {
-  const isTv = /^beovision-(harmony|eclipse)/i.test(s.host)
-    || (/^beovision-/i.test(s.host) && /harmony|eclipse/i.test(s.name));
-  if (!isTv) return null;
-  const url = new URL("http://localhost/settings");
-  url.hostname = s.ip || s.host;
-  url.port = "8081";
-  return url.href;
-}
-
-// Beosound Theatre serves TV settings on /tvsettings, but only in developer
-// mode, so this link is behind an opt-in switch at the bottom of the popup.
-function theatreSettingsUrl(s) {
-  const isTheatre = /^beosound-theatre/i.test(s.host)
-    || (/^beosound-\d{8}\.local$/i.test(s.host) && /theat(re|er)/i.test(s.name));
-  if (!isTheatre) return null;
-  const url = new URL("http://localhost/tvsettings");
-  url.hostname = s.ip || s.host;
-  return url.href;
-}
-let devTheatre = false;   // persisted in chrome.storage.local, off by default
+let devTheatre = false;   // "Dev. mode" switch; persisted in chrome.storage.local, off by default
 let boOnly = false;       // likewise: hide everything that isn't a B&O product
 
-// B&O product: has a B&O serial, a Beo…/BLC hostname, or a B&O jid.
+// Native B&O products advertise one of these next to their web interface;
+// it also tells the two platforms apart.
+const BO_TYPES = ["_bangolufsen._tcp", "_beoremote._tcp"];
+const PLATFORM_OF_TYPE = { "_bangolufsen._tcp": "mozart", "_beoremote._tcp": "ase" };
+let tagsSupported = false;   // the helper reports "also" tags (older helpers don't)
+let boPlatforms = new Map(); // host -> "mozart" | "ase", remembered so a lost reply can't hide a device
+
+function platformOf(s) {
+  for (const t of s.also || []) if (PLATFORM_OF_TYPE[t]) return PLATFORM_OF_TYPE[t];
+  return boPlatforms.get(s.host.toLowerCase()) || null;
+}
+
 function isBo(s) {
+  if (tagsSupported) return platformOf(s) !== null;
+  // Older helper without tags: fall back to guessing from serial/hostname/jid.
   return !!boSerial(s) || /^(beo|blc)/i.test(s.host)
     || /@products\.bang-olufsen\.com$/i.test((s.txt || {}).jid || "");
+}
+
+// TV settings page, matched on the device's name or hostname:
+//   ASE    + "BeoVision"                         -> http://<ip>:8081/settings
+//   Mozart + "BeoVision" / "Premiere" / "Theatre" -> http://<ip>/tvsettings, only with
+//            Dev. mode on (Mozart serves that page only in developer mode)
+function settingsUrlFor(s) {
+  const text = `${s.name} ${s.host}`;
+  const platform = platformOf(s);
+  let url = null;
+  if (platform === "ase" && /beovision/i.test(text)) {
+    url = new URL("http://localhost/settings");
+    url.port = "8081";
+  } else if (platform === "mozart" && devTheatre && /beovision|premiere|theat(re|er)/i.test(text)) {
+    url = new URL("http://localhost/tvsettings");
+  }
+  if (!url) return null;
+  url.hostname = s.ip || s.host;
+  return url.href;
 }
 
 const IS_MAC = /Mac/i.test(navigator.platform);
@@ -88,6 +97,22 @@ function el(tag, className, text) {
   if (className) e.className = className;
   if (text != null) e.textContent = text;
   return e;
+}
+
+// Opens url in a new tab; ⌘/Ctrl-click keeps it in the background.
+function openTab(url, e) {
+  chrome.tabs.create({ url, active: !(e && (e.metaKey || e.ctrlKey)) });
+}
+
+// Small row button that opens a link (PHC, TV settings).
+function linkBtn(className, content, url, what) {
+  const b = el("button", `copy-btn ${className}`);
+  b.append(content);
+  b.title = `${what}: ${url} (${IS_MAC ? "⌘" : "Ctrl+"}click: background tab)`;
+  b.setAttribute("aria-label", what);
+  b.tabIndex = -1;   // keyboard users open the row itself
+  b.addEventListener("click", e => openTab(url, e));
+  return b;
 }
 
 const ICONS = {
@@ -141,10 +166,7 @@ function render() {
     const a = el("a");
     a.href = urlFor(s);
     a.title = Object.entries(s.txt || {}).map(([k, v]) => `${k}=${v}`).join("\n") || a.href;
-    a.addEventListener("click", e => {
-      e.preventDefault();
-      chrome.tabs.create({ url: a.href, active: !(e.metaKey || e.ctrlKey) });
-    });
+    a.addEventListener("click", e => { e.preventDefault(); openTab(a.href, e); });
 
     const avatar = el("div", "avatar", initialFor(s.name));
     avatar.style.setProperty("--hue", hueFor(s.name));
@@ -170,27 +192,9 @@ function render() {
     if (s.ip) actions.append(copyBtn("IP", s.ip, "ip"));
     actions.append(copyBtn("Host", s.host, "host"));
     const serial = boSerial(s);
-    if (serial) {
-      const phc = el("button", "copy-btn phc-btn", "PHC");
-      phc.title = `Open serial ${serial} in PHC (${IS_MAC ? "⌘" : "Ctrl+"}click: background tab)`;
-      phc.setAttribute("aria-label", `Open ${serial} in PHC`);
-      phc.tabIndex = -1;
-      phc.addEventListener("click", e =>
-        chrome.tabs.create({ url: PHC_URL + serial, active: !(e.metaKey || e.ctrlKey) }));
-      actions.append(phc);
-      a.dataset.serial = serial;
-    }
-    const settingsUrl = tvSettingsUrl(s) || (devTheatre && theatreSettingsUrl(s));
-    if (settingsUrl) {
-      const tv = el("button", "copy-btn icon-only");
-      tv.append(svgIcon("gear", 13));
-      tv.title = `Open TV settings: ${settingsUrl} (${IS_MAC ? "⌘" : "Ctrl+"}click: background tab)`;
-      tv.setAttribute("aria-label", "Open TV settings");
-      tv.tabIndex = -1;
-      tv.addEventListener("click", e =>
-        chrome.tabs.create({ url: settingsUrl, active: !(e.metaKey || e.ctrlKey) }));
-      actions.append(tv);
-    }
+    if (serial) actions.append(linkBtn("phc-btn", "PHC", PHC_URL + serial, `Open serial ${serial} in PHC`));
+    const settingsUrl = settingsUrlFor(s);
+    if (settingsUrl) actions.append(linkBtn("icon-only", svgIcon("gear", 13), settingsUrl, "Open TV settings"));
     a.dataset.ip = s.ip || "";
     a.dataset.host = s.host;
     li.append(a, actions);
@@ -210,7 +214,7 @@ function render() {
 function browse() {
   setLoading(true);
   if (!services.length) setStatus("Searching…");
-  chrome.runtime.sendNativeMessage(HOST, { cmd: "browse", type: "_http._tcp", seconds: 3 }, resp => {
+  chrome.runtime.sendNativeMessage(HOST, { cmd: "browse", type: "_http._tcp", seconds: 3, alsoTypes: BO_TYPES }, resp => {
     setLoading(false);
     if (chrome.runtime.lastError) {
       setStatus(`Helper not reachable — run ${IS_MAC ? "install.sh" : "install.cmd"}`, true);
@@ -223,7 +227,12 @@ function browse() {
       return;
     }
     services = resp.services;
-    chrome.storage.local.set({ services });
+    tagsSupported = Array.isArray(resp.alsoTypes);
+    for (const s of services) {
+      const p = (s.also || []).map(t => PLATFORM_OF_TYPE[t]).find(Boolean);
+      if (p) boPlatforms.set(s.host.toLowerCase(), p);
+    }
+    chrome.storage.local.set({ services, tagsSupported, boPlatforms: Object.fromEntries(boPlatforms) });
     render();
   });
 }
@@ -244,7 +253,10 @@ function revealDev() {
 scrollEl.addEventListener("scroll", () => { if (scrollEl.scrollTop > 0 && atBottom()) revealDev(); });
 scrollEl.addEventListener("wheel", e => { if (e.deltaY > 0 && atBottom()) revealDev(); }, { passive: true });
 const boToggle = document.getElementById("boOnly");
-chrome.storage.local.get(["services", "devTheatre", "boOnly"], ({ services: cached, devTheatre: dev, boOnly: bo }) => {
+chrome.storage.local.get(["services", "devTheatre", "boOnly", "tagsSupported", "boPlatforms"],
+    ({ services: cached, devTheatre: dev, boOnly: bo, tagsSupported: tags, boPlatforms: known }) => {
+  if (!services.length) tagsSupported = tags === true;   // a live result already set it
+  for (const [h, p] of Object.entries(known || {})) if (!boPlatforms.has(h)) boPlatforms.set(h, p);
   devTheatre = dev === true;
   devToggle.checked = devTheatre;
   boOnly = bo === true;
@@ -298,7 +310,7 @@ snEl.addEventListener("input", () => {
 document.getElementById("phc").addEventListener("submit", e => {
   e.preventDefault();
   if (!/^\d{8}$/.test(snEl.value)) return;
-  chrome.tabs.create({ url: PHC_URL + snEl.value });
+  openTab(PHC_URL + snEl.value);
   window.close();
 });
 snEl.addEventListener("keydown", e => {
