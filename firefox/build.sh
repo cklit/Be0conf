@@ -5,7 +5,7 @@
 #
 # Output:
 #   dist/firefox/                     unpacked, for about:debugging -> Load Temporary Add-on
-#   dist/zeroconf-firefox-<ver>.zip   upload to addons.mozilla.org to get it signed
+#   dist/be0conf-firefox-<ver>.zip   upload to addons.mozilla.org to get it signed
 #
 # Firefox differences, applied to a copy of manifest.json:
 #   - no "key" (Chrome-only; Firefox identifies the add-on by gecko.id instead)
@@ -44,7 +44,7 @@ print(m["version"])
 PY
 )
 
-ZIP="$ROOT/dist/zeroconf-firefox-$VERSION.zip"
+ZIP="$ROOT/dist/be0conf-firefox-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$OUT" && zip -qr -X "$ZIP" .)
 echo "Built $OUT"

@@ -1,4 +1,6 @@
-# Zero-conf HTTP browser for Vivaldi / Chrome / Firefox
+# Be0conf
+
+A browser extension for Vivaldi, Chrome, Edge and Firefox.
 
 A toolbar popup that lists every device on the local network that advertises a
 web interface via Bonjour/mDNS (`_http._tcp`), and opens it on click.
@@ -30,8 +32,8 @@ Expected output: `Installed for Vivaldi` (plus `Installed for Chrome` / `Install
 1. Type `vivaldi://extensions` (or `edge://extensions` or `chrome://extensions`) in the address bar and press Enter.
 2. Turn on **Developer mode** (switch in the top-right corner).
 3. Click **Load unpacked**.
-4. Select the `extension` folder inside `zero-conf for Vivaldi`, then click **Select**.
-5. The card "Zero-conf HTTP browser" appears. Its ID should be
+4. Select the `extension` folder inside the project folder, then click **Select**.
+5. The card "Be0conf" appears. Its ID should be
    `nkneakelhbclnhofolmpciandgmadeki`.
 
 ### 3. Use it
@@ -69,7 +71,7 @@ script that ships with the download (Windows 10 or 11).
    2. Turn on **Developer mode** (switch in the top-right corner).
    3. Click **Load unpacked**.
    4. Select the `extension` folder inside the unzipped folder, then click **Select Folder**.
-   5. The card "Zero-conf HTTP browser" appears. Its ID should be
+   5. The card "Be0conf" appears. Its ID should be
       `nkneakelhbclnhofolmpciandgmadeki`.
 
    In Chrome it's the same at `chrome://extensions`. In Edge, use
@@ -99,7 +101,7 @@ Firefox (Firefox 140 or newer).
    *Install (macOS)* step 1. On Windows, follow *Install (Windows)* steps 1–2.
    Already installed it before Firefox support was added? Just run the
    installer again.
-2. **Install the add-on.** Download `zeroconf-firefox.xpi` from this repo's
+2. **Install the add-on.** Download `be0conf-firefox.xpi` from this repo's
    **Releases** page and drag it into a Firefox window, then click **Add**.
 3. **Use it.** The button appears in the toolbar (if not: click the puzzle-piece
    button and pin it). On macOS, if asked whether Firefox may find devices on
@@ -113,11 +115,11 @@ Firefox only keeps add-ons that Mozilla has signed. To try it without one, open
 
 1. Run `./firefox/build.sh`. It copies `extension/` to `dist/firefox/` with a
    Firefox manifest (add-on ID `zeroconf@cklit.dk`, which the installers allow)
-   and zips it to `dist/zeroconf-firefox-<version>.zip`.
+   and zips it to `dist/be0conf-firefox-<version>.zip`.
 2. On [addons.mozilla.org/developers](https://addons.mozilla.org/developers/),
    choose **Submit a New Add-on → On your own** (unlisted: it never appears in
    the public store) and upload the zip. Signing is automatic and free.
-3. Download the signed `.xpi`, rename it `zeroconf-firefox.xpi`, and attach it
+3. Download the signed `.xpi`, rename it `be0conf-firefox.xpi`, and attach it
    to a GitHub release.
 
 For each new version, bump `"version"` in `extension/manifest.json` first:

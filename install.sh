@@ -16,7 +16,7 @@ write_manifest() {
   cat > "$BASE/NativeMessagingHosts/$HOST_NAME.json" <<EOF
 {
   "name": "$HOST_NAME",
-  "description": "Zero-conf _http._tcp browser",
+  "description": "Be0conf helper",
   "path": "$HOST_PATH",
   "type": "stdio",
   $3

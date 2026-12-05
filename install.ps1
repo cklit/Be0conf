@@ -1,4 +1,4 @@
-# Windows installer for the zero-conf native messaging host (per-user, no admin,
+# Windows installer for the Be0conf native messaging host (per-user, no admin,
 # nothing downloaded). Run it by double-clicking install.cmd / uninstall.cmd.
 #
 # Writes the host manifests and registers them for Vivaldi, Chrome, Edge and
@@ -36,7 +36,7 @@ Get-ChildItem -Path $PSScriptRoot -Recurse -File | Unblock-File -ErrorAction Sil
 function Write-HostManifest($Path, $AllowKey, $AllowValue) {
   $m = [ordered]@{
     name        = $HostName
-    description = "Zero-conf _http._tcp browser"
+    description = "Be0conf helper"
     path        = (Join-Path $HostDir "zeroconf_host.bat")
     type        = "stdio"
   }
