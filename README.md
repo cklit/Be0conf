@@ -149,6 +149,8 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
     Beosound Theatre gets one too (`http://<ip>/tvsettings`), but only with **Dev. mode** on,
     because the Theatre only serves that page in developer mode. The Dev. mode switch is
     hidden: scroll down past the last device to reveal it. Off by default; the setting is remembered.
+- **B&O only** (next to Dev. mode, same hidden footer): hides everything that isn't a
+  Bang & Olufsen product. The status line then says *(B&O only)*. Off by default; remembered.
 - Keyboard: ↓/↑ move through the list, ⌘C / Ctrl+C copies the IP,
   ⇧⌘C / Ctrl+Shift+C copies the hostname.
 - Hovering a device's name shows its advertised TXT record.

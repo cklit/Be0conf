@@ -71,6 +71,13 @@ function theatreSettingsUrl(s) {
   return url.href;
 }
 let devTheatre = false;   // persisted in chrome.storage.local, off by default
+let boOnly = false;       // likewise: hide everything that isn't a B&O product
+
+// B&O product: has a B&O serial, a Beo…/BLC hostname, or a B&O jid.
+function isBo(s) {
+  return !!boSerial(s) || /^(beo|blc)/i.test(s.host)
+    || /@products\.bang-olufsen\.com$/i.test((s.txt || {}).jid || "");
+}
 
 const IS_MAC = /Mac/i.test(navigator.platform);
 
@@ -125,7 +132,7 @@ async function copyText(text, button) {
 
 function render() {
   const q = filterEl.value.trim().toLowerCase();
-  const valid = services.filter(s => urlFor(s));
+  const valid = services.filter(s => urlFor(s) && (!boOnly || isBo(s)));
   const shown = valid.filter(s =>
     !q || [s.name, s.host, s.ip, boSerial(s)].some(v => v && v.toLowerCase().includes(q)));
 
@@ -191,10 +198,12 @@ function render() {
   }));
 
   emptyEl.hidden = shown.length > 0 || document.body.classList.contains("loading") && !valid.length;
-  emptyEl.textContent = valid.length ? `Nothing matches “${filterEl.value}”` : "No devices found";
+  emptyEl.textContent = valid.length ? `Nothing matches “${filterEl.value}”`
+    : boOnly ? "No B&O devices found" : "No devices found";
 
   if (valid.length) {
-    setStatus(q ? `${shown.length} of ${valid.length} devices` : `${valid.length} devices`);
+    const scope = boOnly ? " (B&O only)" : "";
+    setStatus((q ? `${shown.length} of ${valid.length} devices` : `${valid.length} devices`) + scope);
   }
 }
 
@@ -234,15 +243,23 @@ function revealDev() {
 }
 scrollEl.addEventListener("scroll", () => { if (scrollEl.scrollTop > 0 && atBottom()) revealDev(); });
 scrollEl.addEventListener("wheel", e => { if (e.deltaY > 0 && atBottom()) revealDev(); }, { passive: true });
-chrome.storage.local.get(["services", "devTheatre"], ({ services: cached, devTheatre: dev }) => {
+const boToggle = document.getElementById("boOnly");
+chrome.storage.local.get(["services", "devTheatre", "boOnly"], ({ services: cached, devTheatre: dev, boOnly: bo }) => {
   devTheatre = dev === true;
   devToggle.checked = devTheatre;
+  boOnly = bo === true;
+  boToggle.checked = boOnly;
   if (cached && cached.length && !services.length) services = cached;
   if (services.length) render();
 });
 devToggle.addEventListener("change", () => {
   devTheatre = devToggle.checked;
   chrome.storage.local.set({ devTheatre });
+  render();
+});
+boToggle.addEventListener("change", () => {
+  boOnly = boToggle.checked;
+  chrome.storage.local.set({ boOnly });
   render();
 });
 

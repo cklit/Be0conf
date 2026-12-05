@@ -160,6 +160,7 @@ li:hover .actions, li:focus-within .actions, .actions:has(.done) { opacity: 1; p
 
 /* Developer options: deliberately low-key until hovered */
 .dev {
+  display: flex; gap: 18px;
   padding: 8px 14px 10px;
   border-top: 1px solid var(--border);
   font-size: 11px; color: var(--muted);
