@@ -47,6 +47,19 @@ function boSerial(s) {
   return m ? m[1] : null;
 }
 
+// BeoVision Harmony / Eclipse TVs have a settings page on port 8081.
+// Match the hostname ("BeoVision-Eclipse-…") or, for TVs whose hostname is just
+// "Beovision-<serial>", the advertised name ("BV Eclipse MK2 G1").
+function tvSettingsUrl(s) {
+  const isTv = /^beovision-(harmony|eclipse)/i.test(s.host)
+    || (/^beovision-/i.test(s.host) && /harmony|eclipse/i.test(s.name));
+  if (!isTv) return null;
+  const url = new URL("http://localhost/settings");
+  url.hostname = s.ip || s.host;
+  url.port = "8081";
+  return url.href;
+}
+
 const IS_MAC = /Mac/i.test(navigator.platform);
 
 const PHC_URL = "https://phc.bang-olufsen.com/product/";
@@ -60,6 +73,8 @@ function el(tag, className, text) {
 
 const ICONS = {
   check: ["m5 12 5 5 9-10"],
+  gear: ["M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+         "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"],
 };
 
 function svgIcon(name, size = 14) {
@@ -146,6 +161,17 @@ function render() {
       actions.append(phc);
       a.dataset.serial = serial;
     }
+    const settingsUrl = tvSettingsUrl(s);
+    if (settingsUrl) {
+      const tv = el("button", "copy-btn icon-only");
+      tv.append(svgIcon("gear", 13));
+      tv.title = `Open TV settings: ${settingsUrl} (${IS_MAC ? "⌘" : "Ctrl+"}click: background tab)`;
+      tv.setAttribute("aria-label", "Open TV settings");
+      tv.tabIndex = -1;
+      tv.addEventListener("click", e =>
+        chrome.tabs.create({ url: settingsUrl, active: !(e.metaKey || e.ctrlKey) }));
+      actions.append(tv);
+    }
     a.dataset.ip = s.ip || "";
     a.dataset.host = s.host;
     li.append(a, actions);
@@ -193,6 +219,7 @@ filterEl.addEventListener("input", render);
 filterEl.addEventListener("keydown", e => {
   if (e.key === "Enter") listEl.querySelector("a")?.click();
   if (e.key === "ArrowDown") { e.preventDefault(); listEl.querySelector("a")?.focus(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); snEl.focus(); }
 });
 listEl.addEventListener("keydown", e => {
   const a = document.activeElement;
@@ -208,4 +235,25 @@ listEl.addEventListener("keydown", e => {
   if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? links[i - 1] : filterEl).focus(); }
 });
 document.getElementById("refresh").addEventListener("click", browse);
+
+// ---- PHC lookup field (top of the popup)
+const snEl = document.getElementById("sn");
+const countEl = document.getElementById("count");
+const goEl = document.getElementById("go");
+
+snEl.addEventListener("input", () => {
+  // Keep digits only, so pasted "3555 4320" or "SN: 35554320" works.
+  snEl.value = snEl.value.replace(/\D/g, "").slice(0, 8);
+  countEl.textContent = `${snEl.value.length}/8`;
+  goEl.disabled = snEl.value.length !== 8;
+});
+document.getElementById("phc").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!/^\d{8}$/.test(snEl.value)) return;
+  chrome.tabs.create({ url: PHC_URL + snEl.value });
+  window.close();
+});
+snEl.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); filterEl.focus(); }
+});
 browse();

@@ -6,6 +6,13 @@
 </head>
 <body>
   <header>
+    <form id="phc" class="search phc" autocomplete="off">
+      <span class="phc-tag">PHC</span>
+      <input id="sn" placeholder="Look up serial number" inputmode="numeric"
+             autofocus spellcheck="false" aria-label="Serial number for PHC lookup">
+      <span id="count" class="count">0/8</span>
+      <button id="go" class="go-btn" type="submit" disabled>Open</button>
+    </form>
     <div class="titlebar">
       <div>
         <h1>Local devices</h1>
@@ -21,7 +28,7 @@
     <label class="search">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
            stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="filter" type="search" placeholder="Filter by name, IP, host or serial" autofocus>
+      <input id="filter" type="search" placeholder="Filter by name, IP, host or serial">
     </label>
   </header>
   <ul id="list"></ul>

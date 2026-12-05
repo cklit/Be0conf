@@ -76,6 +76,28 @@ body.loading .icon-btn svg { animation: spin .8s linear infinite; }
 }
 .search input::placeholder { color: var(--muted); }
 
+/* PHC lookup field */
+.phc { margin-bottom: 14px; padding-right: 5px; }
+.phc-tag {
+  padding: 2px 6px; border-radius: 6px;
+  background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 700; letter-spacing: .04em;
+}
+#sn { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+#sn::placeholder { letter-spacing: 0; }
+.count { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.go-btn {
+  height: 24px; padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 7px;
+  background: var(--bg); color: var(--accent);
+  font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1;
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s, opacity .12s;
+}
+.go-btn:hover:not(:disabled) { color: #fff; background: var(--accent); border-color: var(--accent); }
+.go-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.go-btn:disabled { opacity: .45; cursor: default; }
+
 /* List */
 ul { list-style: none; margin: 0; padding: 6px; max-height: 460px; overflow-y: auto; }
 li a {
@@ -131,6 +153,7 @@ li:hover .actions, li:focus-within .actions, .actions:has(.done) { opacity: 1; p
 .copy-btn.done { color: #1fa971; border-color: #1fa971; }
 .phc-btn { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .phc-btn:hover { color: #fff; background: var(--accent); border-color: var(--accent); }
+.copy-btn.icon-only { padding: 0 6px; }
 
 .empty { padding: 28px 20px 32px; text-align: center; color: var(--muted); }
 

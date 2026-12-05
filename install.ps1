@@ -1,15 +1,19 @@
 # Windows installer for the zero-conf native messaging host (per-user, no admin,
 # nothing downloaded). Run it by double-clicking install.cmd / uninstall.cmd.
 #
-# Writes the host manifest and registers it for Vivaldi, Chrome and Edge. The
+# Writes the host manifests and registers them for Vivaldi, Chrome, Edge and
+# Firefox. The
 # host itself (host\zeroconf_host.ps1) sends the mDNS query itself (plain .NET, no extras).
 param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 
 $HostName = "dk.cklit.zeroconf"
 $ExtId    = "nkneakelhbclnhofolmpciandgmadeki"   # fixed by the "key" in extension\manifest.json
+$FirefoxId = "zeroconf@cklit.dk"                 # gecko.id set by firefox/build.sh
 $HostDir  = Join-Path $PSScriptRoot "host"
 $Manifest = Join-Path $HostDir "$HostName.json"
+$FirefoxManifest = Join-Path $HostDir "$HostName.firefox.json"   # Firefox wants allowed_extensions
+$FirefoxRegKey = "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName"
 $RegKeys  = @(
   "HKCU:\Software\Vivaldi\NativeMessagingHosts\$HostName",
   "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName",
@@ -17,8 +21,8 @@ $RegKeys  = @(
 )
 
 if ($Uninstall) {
-  foreach ($k in $RegKeys) { if (Test-Path $k) { Remove-Item $k -Force } }
-  if (Test-Path $Manifest) { Remove-Item $Manifest -Force }
+  foreach ($k in $RegKeys + $FirefoxRegKey) { if (Test-Path $k) { Remove-Item $k -Force } }
+  foreach ($f in $Manifest, $FirefoxManifest) { if (Test-Path $f) { Remove-Item $f -Force } }
   Write-Host "Removed. You can now delete the folder." -ForegroundColor Green
   exit 0
 }
@@ -27,21 +31,28 @@ if ($Uninstall) {
 # Windows doesn't block the helper when the browser starts it.
 Get-ChildItem -Path $PSScriptRoot -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
 
-# 1. Host manifest (UTF-8 without BOM).
-$json = [ordered]@{
-  name            = $HostName
-  description     = "Zero-conf _http._tcp browser"
-  path            = (Join-Path $HostDir "zeroconf_host.bat")
-  type            = "stdio"
-  allowed_origins = @("chrome-extension://$ExtId/")
-} | ConvertTo-Json
-[System.IO.File]::WriteAllText($Manifest, $json, (New-Object System.Text.UTF8Encoding $false))
+# 1. Host manifests (UTF-8 without BOM): one for Chromium browsers, one for
+#    Firefox, which names the allowed add-on differently.
+function Write-HostManifest($Path, $AllowKey, $AllowValue) {
+  $m = [ordered]@{
+    name        = $HostName
+    description = "Zero-conf _http._tcp browser"
+    path        = (Join-Path $HostDir "zeroconf_host.bat")
+    type        = "stdio"
+  }
+  $m[$AllowKey] = @($AllowValue)
+  $json = ConvertTo-Json -InputObject $m
+  [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding $false))
+}
+Write-HostManifest $Manifest "allowed_origins" "chrome-extension://$ExtId/"
+Write-HostManifest $FirefoxManifest "allowed_extensions" $FirefoxId
 
-# 2. Registry: each browser looks under its own key; writing all three is harmless.
+# 2. Registry: each browser looks under its own key; writing all of them is harmless.
 foreach ($k in $RegKeys) {
   New-Item -Path $k -Value $Manifest -Force | Out-Null
 }
-Write-Host "Registered the helper for Vivaldi, Chrome and Edge." -ForegroundColor Green
+New-Item -Path $FirefoxRegKey -Value $FirefoxManifest -Force | Out-Null
+Write-Host "Registered the helper for Vivaldi, Chrome, Edge and Firefox." -ForegroundColor Green
 
 # 3. Test search, exactly as the browser will run it.
 Write-Host ""
