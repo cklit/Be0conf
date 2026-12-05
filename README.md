@@ -132,7 +132,8 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
   - ASE: `PUT http://<ip>:8080/BeoDevice/powerManagement/standby` with
     `{"standby": {"powerState": "reboot"}}`
 
-  Other devices keep the browser's normal right-click menu. On Windows, copy the updated
+  Not offered for BLGW / BLI controllers (*BLGW* or *BLI* anywhere in the name or hostname);
+  those and all other devices keep the browser's normal right-click menu. On Windows, copy the updated
   `host` folder over the old one (no reinstall needed if the path is the same).
 - Keyboard: ↓/↑ move through the list, ⌘C / Ctrl+C copies the IP,
   ⇧⌘C / Ctrl+Shift+C copies the hostname.

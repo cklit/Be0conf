@@ -317,7 +317,11 @@ document.getElementById("refresh").addEventListener("click", browse);
 const menuEl = document.getElementById("menu");
 let menuReturnFocus = null;
 
+// Never offer Reboot on a BLGW / BLI (BeoLiving Intelligence) home-automation controller.
+const NO_REBOOT_RE = /blgw|bli/i;
+
 function canReboot(s) {
+  if (NO_REBOOT_RE.test(`${s.name} ${s.host}`)) return false;
   return !!s.ip && (platformOf(s) === "mozart" || platformOf(s) === "ase");
 }
 
