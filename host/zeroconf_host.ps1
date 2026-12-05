@@ -9,6 +9,8 @@
 #   Response: {"ok": true, "alsoTypes": [...],
 #              "services": [{name, host, port, ip, path, txt, also}, ...]}
 #             where "also" lists the alsoTypes the service's host advertises too.
+#   Request:  {"cmd": "reboot", "ip": "10.0.0.5", "platform": "mozart" | "ase"}
+#   Response: {"ok": true, "status": 200}   or {"ok": false, "error": "..."}
 #
 # Test from a console:  powershell -ExecutionPolicy Bypass -File zeroconf_host.ps1 --test
 param([Parameter(ValueFromRemainingArguments = $true)] $Rest)
@@ -295,6 +297,44 @@ function Get-Services([string]$ServiceType, [double]$Seconds, [string[]]$AlsoTyp
   return , @($out | Sort-Object { $_.name.ToLowerInvariant() })
 }
 
+# ---------------------------------------------------------------- reboot
+# URL and body are fixed here; the extension only chooses platform and IP.
+$Reboot = @{
+  mozart = @{ path = '/api/v1/state/reboot'; port = 80; body = $null }
+  ase    = @{ path = '/BeoDevice/powerManagement/standby'; port = 8080; body = '{"standby":{"powerState":"reboot"}}' }
+}
+if ($env:BE0CONF_TEST_PORT) { foreach ($p in $Reboot.Values) { $p.port = [int]$env:BE0CONF_TEST_PORT } }   # tests only
+
+function Invoke-Reboot([string]$Ip, [string]$Platform) {
+  if (-not $Reboot.ContainsKey($Platform)) { throw "unknown platform: $Platform" }
+  $addr = $null
+  if (-not [System.Net.IPAddress]::TryParse($Ip, [ref]$addr) -or "$addr" -ne $Ip -or -not (Test-LocalIPv4 $Ip)) {
+    throw "not a local IPv4 address: $Ip"
+  }
+  $r = $Reboot[$Platform]
+  $req = [System.Net.HttpWebRequest]::Create("http://${Ip}:$($r.port)$($r.path)")
+  $req.Method = 'PUT'
+  $req.Proxy = $null            # never via a proxy: it could route the request off the LAN
+  $req.Timeout = 5000
+  $req.AllowAutoRedirect = $false
+  if ($r.body) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($r.body)
+    $req.ContentType = 'application/json'
+    $req.ContentLength = $bytes.Length
+    $st = $req.GetRequestStream(); $st.Write($bytes, 0, $bytes.Length); $st.Close()
+  } else {
+    $req.ContentLength = 0
+  }
+  try {
+    $resp = $req.GetResponse()
+    $code = [int]$resp.StatusCode; $resp.Close()
+    return $code
+  } catch [System.Net.WebException] {
+    if ($_.Exception.Response) { throw "device answered HTTP $([int]$_.Exception.Response.StatusCode)" }
+    throw "no answer from device ($($_.Exception.Message))"
+  }
+}
+
 # ---------------------------------------------------------------- messaging
 
 $stdin = [Console]::OpenStandardInput()
@@ -333,6 +373,7 @@ while ($true) {
   if ($null -eq $body) { break }
   try {
     $msg = [System.Text.Encoding]::UTF8.GetString($body) | ConvertFrom-Json
+    if ($msg.cmd -eq 'reboot') { Send-Message @{ ok = $true; status = (Invoke-Reboot ([string]$msg.ip) ([string]$msg.platform)) }; continue }
     if ($msg.cmd -ne 'browse') { Send-Message @{ ok = $false; error = 'unknown cmd' }; continue }
     $type = if ($msg.type) { [string]$msg.type } else { '_http._tcp' }
     if ($type -notmatch '^_[A-Za-z0-9-]+\._(tcp|udp)$') { throw "bad service type: $type" }

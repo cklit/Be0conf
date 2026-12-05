@@ -188,3 +188,34 @@ li:hover .actions, li:focus-within .actions, .actions:has(.done) { opacity: 1; p
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; border: 2px solid var(--bg); }
+
+/* Right-click menu (Reboot) */
+.menu {
+  position: fixed; z-index: 10;
+  min-width: 170px; max-width: 300px; padding: 5px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 9px;
+  box-shadow: 0 8px 24px #0003, 0 1px 3px #0002;
+}
+.menu-title {
+  padding: 5px 8px 6px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.menu-item {
+  display: block; width: 100%; padding: 6px 8px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 2px 4px 4px; }
+.menu-btn {
+  height: 26px; padding: 0 11px;
+  border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg); color: var(--text);
+  font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.menu-btn:hover { border-color: var(--muted); }
+.menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.menu-btn.danger { background: var(--error); border-color: var(--error); color: #fff; }
+.menu-btn.danger:hover { filter: brightness(1.08); }

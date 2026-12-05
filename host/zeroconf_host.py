@@ -12,6 +12,9 @@ Request:  {"cmd": "browse", "type": "_http._tcp", "seconds": 3,
 Response: {"ok": true, "alsoTypes": [...],
            "services": [{name, host, port, ip, path, txt, also}, ...]}
           where "also" lists the alsoTypes the service's host advertises too.
+
+Request:  {"cmd": "reboot", "ip": "10.0.0.5", "platform": "mozart" | "ase"}
+Response: {"ok": true, "status": 200}   or {"ok": false, "error": "..."}
 """
 import ipaddress
 import json
@@ -21,6 +24,8 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 
 DNS_SD = "/usr/bin/dns-sd"
@@ -135,6 +140,38 @@ def resolve_ips(services, timeout=2.0):
     pool.shutdown(wait=False)
 
 
+# Reboot requests per B&O platform. URL and body are fixed here; the extension
+# only chooses the platform and the device's IP.
+REBOOT = {
+    "mozart": ("http://{ip}/api/v1/state/reboot", None),
+    "ase": ("http://{ip}:8080/BeoDevice/powerManagement/standby",
+            {"standby": {"powerState": "reboot"}}),
+}
+
+
+def reboot(ip, platform):
+    if platform not in REBOOT:
+        raise ValueError("unknown platform: " + str(platform))
+    addr = ipaddress.ip_address(str(ip))
+    if addr.version != 4 or not (addr.is_private or addr.is_link_local):
+        raise ValueError("not a local IPv4 address: " + str(ip))
+    url, body = REBOOT[platform]
+    # No body at all for Mozart: http.client then sends just "Content-Length: 0".
+    req = urllib.request.Request(url.format(ip=addr), method="PUT",
+                                 data=json.dumps(body).encode() if body is not None else None)
+    if body is not None:
+        req.add_header("Content-Type", "application/json")
+    # Never via a proxy: a system proxy could route the request off the LAN.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=5) as resp:
+            return resp.status
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("device answered HTTP %d" % e.code)
+    except (urllib.error.URLError, OSError) as e:
+        raise RuntimeError("no answer from device (%s)" % getattr(e, "reason", e))
+
+
 def read_message():
     raw = sys.stdin.buffer.read(4)
     if len(raw) < 4:
@@ -165,6 +202,8 @@ def main():
                 # "alsoTypes" in the reply tells the extension the tags are supported
                 send_message({"ok": True, "services": browse(svc_type, seconds, also),
                               "alsoTypes": also})
+            elif msg.get("cmd") == "reboot":
+                send_message({"ok": True, "status": reboot(msg.get("ip"), msg.get("platform"))})
             else:
                 send_message({"ok": False, "error": "unknown cmd"})
         except Exception as e:  # report instead of dying silently

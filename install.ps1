@@ -1,7 +1,7 @@
 # Windows installer for the Be0conf native messaging host (per-user, no admin,
 # nothing downloaded). Run it by double-clicking install.cmd / uninstall.cmd.
 #
-# Writes the host manifests and registers them for Vivaldi, Chrome, Edge and
+# Writes the host manifests and registers them for Chromium-based browsers (Edge, Chrome, Vivaldi) and
 # Firefox. The
 # host itself (host\zeroconf_host.ps1) sends the mDNS query itself (plain .NET, no extras).
 param([switch]$Uninstall)
@@ -52,7 +52,7 @@ foreach ($k in $RegKeys) {
   New-Item -Path $k -Value $Manifest -Force | Out-Null
 }
 New-Item -Path $FirefoxRegKey -Value $FirefoxManifest -Force | Out-Null
-Write-Host "Registered the helper for Vivaldi, Chrome, Edge and Firefox." -ForegroundColor Green
+Write-Host "Registered the helper for Edge, Chrome, Vivaldi and Firefox." -ForegroundColor Green
 
 # 3. Test search, exactly as the browser will run it.
 Write-Host ""
@@ -74,4 +74,4 @@ try {
 }
 Write-Host ""
 Write-Host "Done! Last step: load the 'extension' folder in your browser:"
-Write-Host "  vivaldi://extensions  ->  Developer mode on  ->  Load unpacked"
+Write-Host "  edge://, chrome:// or vivaldi://extensions  ->  Developer mode on  ->  Load unpacked"

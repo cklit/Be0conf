@@ -198,6 +198,12 @@ function render() {
     a.dataset.ip = s.ip || "";
     a.dataset.host = s.host;
     li.append(a, actions);
+    li._service = s;   // for the right-click menu
+    li.addEventListener("contextmenu", e => {
+      if (!canReboot(s)) return;   // other rows keep the normal menu
+      e.preventDefault();
+      openMenu(s, e.clientX, e.clientY, a);
+    });
     return li;
   }));
 
@@ -283,6 +289,16 @@ filterEl.addEventListener("keydown", e => {
 });
 listEl.addEventListener("keydown", e => {
   const a = document.activeElement;
+  // Menu key / Shift+F10 opens the right-click menu for the focused row
+  if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && a?.parentElement?._service) {
+    const s = a.parentElement._service;
+    if (canReboot(s)) {
+      e.preventDefault();
+      const r = a.getBoundingClientRect();
+      openMenu(s, r.left + 40, r.bottom - 6, a);
+    }
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && a?.dataset.host) {
     e.preventDefault();
     const kind = e.shiftKey || !a.dataset.ip ? "host" : "ip";
@@ -295,6 +311,78 @@ listEl.addEventListener("keydown", e => {
   if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? links[i - 1] : filterEl).focus(); }
 });
 document.getElementById("refresh").addEventListener("click", browse);
+
+// ---- Right-click menu: Reboot (Mozart / ASE). The helper sends the request:
+// it holds the fixed URL and body per platform and only accepts local IPs.
+const menuEl = document.getElementById("menu");
+let menuReturnFocus = null;
+
+function canReboot(s) {
+  return !!s.ip && (platformOf(s) === "mozart" || platformOf(s) === "ase");
+}
+
+function menuButton(label, className, onClick) {
+  const b = el("button", className, label);
+  b.setAttribute("role", "menuitem");
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function placeMenu(x, y) {
+  menuEl.style.left = "0px"; menuEl.style.top = "0px";
+  const { width, height } = menuEl.getBoundingClientRect();
+  const maxX = Math.min(innerWidth, document.body.offsetWidth);   // stay inside the popup body
+  menuEl.style.left = `${Math.max(6, Math.min(x, maxX - width - 6))}px`;
+  menuEl.style.top = `${Math.max(6, Math.min(y, innerHeight - height - 6))}px`;
+}
+
+function openMenu(s, x, y, returnFocus) {
+  menuReturnFocus = returnFocus;
+  menuEl.replaceChildren(
+    el("div", "menu-title", s.name),
+    menuButton("Reboot…", "menu-item", () => confirmReboot(s)));
+  menuEl.hidden = false;
+  placeMenu(x, y);
+  menuEl.querySelector("button").focus();
+}
+
+function confirmReboot(s) {
+  const { left, top } = menuEl.getBoundingClientRect();
+  const row = el("div", "menu-actions");
+  row.append(menuButton("Cancel", "menu-btn", closeMenu),
+             menuButton("Reboot", "menu-btn danger", () => { closeMenu(); reboot(s); }));
+  menuEl.replaceChildren(el("div", "menu-title", `Reboot ${s.name}?`), row);
+  placeMenu(left, top);
+  row.firstChild.focus();   // Cancel is the default: Enter twice must not reboot
+}
+
+function closeMenu() {
+  if (menuEl.hidden) return;
+  menuEl.hidden = true;
+  menuReturnFocus?.focus();
+  menuReturnFocus = null;
+}
+
+function reboot(s) {
+  setStatus(`Rebooting ${s.name}…`);
+  chrome.runtime.sendNativeMessage(HOST, { cmd: "reboot", ip: s.ip, platform: platformOf(s) }, resp => {
+    if (chrome.runtime.lastError) setStatus(`Reboot failed: ${chrome.runtime.lastError.message}`, true);
+    else if (!resp || !resp.ok) setStatus(`Reboot failed: ${resp && resp.error}`, true);
+    else setStatus(`Reboot sent to ${s.name}`);
+  });
+}
+
+menuEl.addEventListener("keydown", e => {
+  const items = [...menuEl.querySelectorAll("button")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "Escape") { e.preventDefault(); closeMenu(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+});
+document.addEventListener("mousedown", e => { if (!menuEl.contains(e.target)) closeMenu(); });
+document.addEventListener("contextmenu", e => { if (!e.target.closest("li")) closeMenu(); });
+scrollEl.addEventListener("scroll", closeMenu);
+addEventListener("blur", closeMenu);
 
 // ---- PHC lookup field (top of the popup)
 const snEl = document.getElementById("sn");

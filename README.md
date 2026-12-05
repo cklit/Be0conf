@@ -1,6 +1,6 @@
 # Be0conf
 
-A browser extension for Vivaldi, Chrome, Edge and Firefox.
+A browser extension for Chromium-based browsers like Edge, Chrome and Vivaldi, and for Firefox.
 
 A toolbar popup that lists every device on the local network that advertises a
 web interface via Bonjour/mDNS (`_http._tcp`), and opens it on click.
@@ -25,12 +25,14 @@ into the Terminal window, and press Enter. Then run:
 ./install.sh
 ```
 
-Expected output: `Installed for Vivaldi` (plus `Installed for Chrome` / `Installed for Firefox` for those browsers, if installed).
+Expected output: one `Installed for …` line per browser found (Edge, Chrome, Vivaldi, Firefox).
 
-### 2. Load the extension into Vivaldi
+### 2. Load the extension into your browser
 
-1. Type `vivaldi://extensions` (or `edge://extensions` or `chrome://extensions`) in the address bar and press Enter.
-2. Turn on **Developer mode** (switch in the top-right corner).
+Works in Chromium-based browsers like Edge, Chrome and Vivaldi.
+
+1. Type `edge://extensions`, `chrome://extensions` or `vivaldi://extensions` in the address bar and press Enter.
+2. Turn on **Developer mode** (a switch in the top-right corner; in Edge it's in the left sidebar).
 3. Click **Load unpacked**.
 4. Select the `extension` folder inside the project folder, then click **Select**.
 5. The card "Be0conf" appears. Its ID should be
@@ -38,22 +40,22 @@ Expected output: `Installed for Vivaldi` (plus `Installed for Chrome` / `Install
 
 ### 3. Use it
 
-1. The extension's button appears in Vivaldi's toolbar. If you can't see it,
-   right-click the toolbar, choose **Customize toolbar**, and drag it in.
+1. The extension's button appears in the toolbar, or under the puzzle-piece (Extensions) icon,
+   where you can pin it.
 2. Click it. After about 3 seconds the list of devices appears.
-3. If macOS asks whether Vivaldi may find devices on your local network,
+3. If macOS asks whether your browser may find devices on your local network,
    click **Allow**.
 
 ### Troubleshooting
 
 | Message / symptom | Fix |
 |---|---|
-| "Specified native messaging host not found" | Step 1 wasn't run, or the folder was moved. Re-run `./install.sh`, then restart Vivaldi. |
+| "Specified native messaging host not found" | Step 1 wasn't run, or the folder was moved. Re-run `./install.sh`, then restart the browser. |
 | "Access to the specified native messaging host is forbidden" | The extension ID differs from the one above. Make sure you loaded the `extension` folder itself. |
-| Empty list | Check **System Settings → Privacy & Security → Local Network** and enable Vivaldi. |
+| Empty list | Check **System Settings → Privacy & Security → Local Network** and enable your browser. |
 | Check the helper on its own | `./host/zeroconf_host.py --test` should print a list of devices. |
 
-After editing the extension's files, click the ↻ (reload) icon on its card in `vivaldi://extensions`.
+After editing the extension's files, click the ↻ (reload) icon on its card on the browser's extensions page.
 
 ## Install (Windows)
 
@@ -66,19 +68,16 @@ script that ships with the download (Windows 10 or 11).
    - If Windows says *"Windows protected your PC"*, click **More info → Run anyway**.
    - A window shows the result and should end with `Found N device(s)` and `Done!`.
      Press any key to close it.
-3. **Load the extension into Vivaldi**
-   1. Type `vivaldi://extensions` in the address bar and press Enter.
-   2. Turn on **Developer mode** (switch in the top-right corner).
+3. **Load the extension into your browser** (Chromium-based browsers like Edge, Chrome and Vivaldi)
+   1. Type `edge://extensions`, `chrome://extensions` or `vivaldi://extensions` in the address bar and press Enter.
+   2. Turn on **Developer mode** (a switch in the top-right corner; in Edge it's in the left sidebar).
    3. Click **Load unpacked**.
    4. Select the `extension` folder inside the unzipped folder, then click **Select Folder**.
    5. The card "Be0conf" appears. Its ID should be
       `nkneakelhbclnhofolmpciandgmadeki`.
-
-   In Chrome it's the same at `chrome://extensions`. In Edge, use
-   `edge://extensions` and turn on **Developer mode** in the left sidebar.
 4. **Use it**
-   1. The extension's button appears in Vivaldi's toolbar. If you can't see it,
-      right-click the toolbar, choose **Customize toolbar**, and drag it in.
+   1. The extension's button appears in the toolbar, or under the puzzle-piece (Extensions)
+      icon, where you can pin it.
    2. Click it. After about 3 seconds the list of devices appears.
 
 ### Troubleshooting (Windows)
@@ -134,7 +133,7 @@ Mozilla won't sign the same version twice.
   ignored) and press Enter.
 - **Address bar:** type `phc`, a space, the serial number, and Enter.
 - **Shortcut:** Alt+Shift+P opens the popup. Change it at
-  `vivaldi://extensions/shortcuts`.
+  `edge://extensions/shortcuts`, `chrome://extensions/shortcuts` or `vivaldi://extensions/shortcuts`.
 
 If you used the separate *PHC Lookup* extension before, remove it: both use the
 `phc` address-bar keyword and the same shortcut.
@@ -159,6 +158,15 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
   (ASE). Third-party products with a Beo name (e.g. a Beogram) are hidden. A device seen as B&O
   once is remembered, so a lost network reply can't hide it. The status line says *(B&O only)*.
   Off by default; remembered.
+- **Reboot**: right-click a B&O device (or press the context-menu key / Shift+F10 on a
+  selected row) → **Reboot…** → confirm. Cancel is the default button, so Enter twice does
+  nothing. The request is sent by the local helper, only to the device's private IP:
+  - Mozart: `PUT http://<ip>/api/v1/state/reboot`
+  - ASE: `PUT http://<ip>:8080/BeoDevice/powerManagement/standby` with
+    `{"standby": {"powerState": "reboot"}}`
+
+  Other devices keep the browser's normal right-click menu. On Windows, copy the updated
+  `host` folder over the old one (no reinstall needed if the path is the same).
 - Keyboard: ↓/↑ move through the list, ⌘C / Ctrl+C copies the IP,
   ⇧⌘C / Ctrl+Shift+C copies the hostname.
 - Hovering a device's name shows its advertised TXT record.

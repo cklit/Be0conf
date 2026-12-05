@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Registers the native messaging host with Vivaldi, Chrome and Firefox (macOS, per-user).
+# Registers the native messaging host with Chromium-based browsers (Edge, Chrome, Vivaldi) and Firefox (macOS, per-user).
 set -e
 DIR="${0:A:h}"
 HOST_NAME="dk.cklit.zeroconf"
@@ -25,6 +25,7 @@ EOF
   echo "Installed for $2"
 }
 
-write_manifest "Vivaldi"       "Vivaldi" "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
-write_manifest "Google/Chrome" "Chrome"  "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
-write_manifest "Mozilla"       "Firefox" "\"allowed_extensions\": [\"$FIREFOX_ID\"]"
+write_manifest "Microsoft Edge" "Edge"    "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
+write_manifest "Vivaldi"        "Vivaldi" "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
+write_manifest "Google/Chrome"  "Chrome"  "\"allowed_origins\": [\"chrome-extension://$EXT_ID/\"]"
+write_manifest "Mozilla"        "Firefox" "\"allowed_extensions\": [\"$FIREFOX_ID\"]"
