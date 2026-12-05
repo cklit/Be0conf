@@ -60,6 +60,18 @@ function tvSettingsUrl(s) {
   return url.href;
 }
 
+// Beosound Theatre serves TV settings on /tvsettings, but only in developer
+// mode, so this link is behind an opt-in switch at the bottom of the popup.
+function theatreSettingsUrl(s) {
+  const isTheatre = /^beosound-theatre/i.test(s.host)
+    || (/^beosound-\d{8}\.local$/i.test(s.host) && /theat(re|er)/i.test(s.name));
+  if (!isTheatre) return null;
+  const url = new URL("http://localhost/tvsettings");
+  url.hostname = s.ip || s.host;
+  return url.href;
+}
+let devTheatre = false;   // persisted in chrome.storage.local, off by default
+
 const IS_MAC = /Mac/i.test(navigator.platform);
 
 const PHC_URL = "https://phc.bang-olufsen.com/product/";
@@ -161,7 +173,7 @@ function render() {
       actions.append(phc);
       a.dataset.serial = serial;
     }
-    const settingsUrl = tvSettingsUrl(s);
+    const settingsUrl = tvSettingsUrl(s) || (devTheatre && theatreSettingsUrl(s));
     if (settingsUrl) {
       const tv = el("button", "copy-btn icon-only");
       tv.append(svgIcon("gear", 13));
@@ -208,11 +220,30 @@ function browse() {
 }
 
 // Show the last result instantly, then refresh in the background.
-chrome.storage.local.get("services", ({ services: cached }) => {
-  if (cached && cached.length && !services.length) {
-    services = cached;
-    render();
-  }
+const devToggle = document.getElementById("devTheatre");
+
+// The Dev. mode footer stays hidden until you scroll past the end of the list.
+// A short list can't scroll, so scrolling down while already at the bottom counts too.
+const scrollEl = document.getElementById("scroll");
+const devFooter = document.getElementById("dev");
+const atBottom = () => scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 2;
+function revealDev() {
+  if (!devFooter.hidden) return;
+  devFooter.hidden = false;
+  scrollEl.scrollTop = scrollEl.scrollHeight;
+}
+scrollEl.addEventListener("scroll", () => { if (scrollEl.scrollTop > 0 && atBottom()) revealDev(); });
+scrollEl.addEventListener("wheel", e => { if (e.deltaY > 0 && atBottom()) revealDev(); }, { passive: true });
+chrome.storage.local.get(["services", "devTheatre"], ({ services: cached, devTheatre: dev }) => {
+  devTheatre = dev === true;
+  devToggle.checked = devTheatre;
+  if (cached && cached.length && !services.length) services = cached;
+  if (services.length) render();
+});
+devToggle.addEventListener("change", () => {
+  devTheatre = devToggle.checked;
+  chrome.storage.local.set({ devTheatre });
+  render();
 });
 
 filterEl.addEventListener("input", render);

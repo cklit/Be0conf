@@ -146,6 +146,9 @@ If you used the separate *PHC Lookup* extension before, remove it: both use the
   - **IP** / **Host**: copy the IP address or `.local` hostname.
   - **PHC**: B&O devices only; opens the serial number in PHC.
   - **⚙**: BeoVision Harmony / Eclipse only; opens the TV's settings page (`http://<ip>:8081/settings`).
+    Beosound Theatre gets one too (`http://<ip>/tvsettings`), but only with **Dev. mode** on,
+    because the Theatre only serves that page in developer mode. The Dev. mode switch is
+    hidden: scroll down past the last device to reveal it. Off by default; the setting is remembered.
 - Keyboard: ↓/↑ move through the list, ⌘C / Ctrl+C copies the IP,
   ⇧⌘C / Ctrl+Shift+C copies the hostname.
 - Hovering a device's name shows its advertised TXT record.

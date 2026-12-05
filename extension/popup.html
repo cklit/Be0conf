@@ -31,8 +31,19 @@
       <input id="filter" type="search" placeholder="Filter by name, IP, host or serial">
     </label>
   </header>
-  <ul id="list"></ul>
-  <div id="empty" class="empty" hidden></div>
+  <div id="scroll" class="scroll">
+    <ul id="list"></ul>
+    <div id="empty" class="empty" hidden></div>
+    <!-- Revealed only by scrolling past the end of the list (see popup.js) -->
+    <footer id="dev" class="dev" hidden>
+      <label class="switch-row"
+             title="Adds a settings link (/tvsettings) to Beosound Theatre. The Theatre only serves that page in developer mode.">
+        <input type="checkbox" id="devTheatre">
+        <span class="switch" aria-hidden="true"></span>
+        <span>Dev. mode</span>
+      </label>
+    </footer>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>

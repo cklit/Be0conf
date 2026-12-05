@@ -50,6 +50,9 @@ def browse(svc_type, seconds):
     for s in raw:
         path = s["txt"].get("path", "/") or "/"
         s["path"] = path if path.startswith("/") else "/" + path
+    # Only plain .local names are ever resolved: those go over mDNS on the LAN.
+    # Any other name would be a unicast DNS query leaving the network.
+    raw = [s for s in raw if LOCAL_HOST_RE.fullmatch(s["host"])]
     resolve_ips([s for s in raw if not s.get("ip")])
     result = [s for s in raw if is_safe(s)]
     result.sort(key=lambda s: s["name"].lower())
